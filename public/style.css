@@ -416,3 +416,147 @@ body {
 }
 
 .food-error { color: var(--danger); }
+
+/* ===== 认证 UI ===== */
+.user-badge {
+  padding: 0.2rem 0.6rem; border-radius: 100px; font-size: 0.75rem;
+  background: var(--accent-light); color: var(--accent); font-weight: 600;
+}
+.btn-auth, .btn-history {
+  padding: 0.3rem 0.8rem; border: 1px solid var(--accent); border-radius: 100px;
+  background: var(--accent-light); color: var(--accent); font-size: 0.78rem;
+  font-weight: 600; cursor: pointer; transition: all 0.2s; white-space: nowrap;
+}
+.btn-auth:hover, .btn-history:hover { background: var(--accent); color: #fff; }
+.btn-history { border-color: var(--accent2); background: var(--accent2-light); color: var(--accent2); }
+.btn-history:hover { background: var(--accent2); color: #fff; }
+
+.auth-modal {
+  position: fixed; inset: 0; z-index: 1000;
+  background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center;
+}
+.auth-modal-content {
+  background: var(--bg2); border-radius: var(--radius); padding: 2rem;
+  width: 360px; max-width: 90vw; position: relative;
+  box-shadow: var(--shadow-lg);
+}
+.auth-tabs { display: flex; border-bottom: 2px solid var(--rule); margin-bottom: 1.5rem; }
+.auth-tab {
+  padding: 0.5rem 1rem; cursor: pointer; font-weight: 600; font-size: 0.88rem;
+  color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -2px;
+  transition: all 0.2s;
+}
+.auth-tab.active { color: var(--accent); border-color: var(--accent); }
+.auth-field { margin-bottom: 1rem; }
+.auth-field label { display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 0.3rem; }
+.auth-field input {
+  width: 100%; padding: 0.5rem 0.7rem; border: 1px solid var(--rule);
+  border-radius: var(--radius-sm); font-size: 0.88rem; background: var(--bg);
+}
+.auth-field input:focus { outline: none; border-color: var(--accent); }
+.auth-error { color: var(--danger); font-size: 0.78rem; min-height: 1rem; margin-bottom: 0.5rem; }
+.auth-close {
+  position: absolute; top: 0.5rem; right: 0.8rem; font-size: 1.5rem;
+  background: none; border: none; cursor: pointer; color: var(--muted);
+}
+
+/* ===== 历史记录侧边栏 ===== */
+.history-sidebar {
+  position: fixed; right: 0; top: 0; bottom: 0; width: 320px;
+  background: var(--bg2); z-index: 900; overflow-y: auto;
+  box-shadow: -4px 0 20px rgba(0,0,0,0.1); padding: 1rem;
+}
+.history-sidebar-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 1rem; padding-bottom: 0.5rem; border-bottom: 2px solid var(--accent);
+}
+.history-sidebar-header h3 { font-size: 1rem; color: var(--accent); }
+.history-close { font-size: 1.5rem; background: none; border: none; cursor: pointer; color: var(--muted); }
+.history-item {
+  padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--rule);
+  cursor: pointer; transition: all 0.2s; margin-bottom: 0.5rem;
+}
+.history-item:hover { background: var(--bg3); border-color: var(--accent); }
+.history-item-time { font-size: 0.72rem; color: var(--muted); }
+.history-item-summary { font-weight: 600; font-size: 0.82rem; margin-top: 0.2rem; }
+
+/* ===== 营养师评估 ===== */
+.assessment-section { padding: 0.5rem 0; }
+.assessment-card {
+  background: var(--bg2); border: 1px solid var(--rule); border-radius: var(--radius-sm);
+  padding: 1rem; margin-bottom: 0.75rem; position: relative;
+}
+.assessment-card-title {
+  font-size: 0.9rem; font-weight: 700; margin-bottom: 0.5rem;
+  display: flex; align-items: center; gap: 0.3rem;
+}
+.assessment-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0.4rem 0; border-bottom: 1px solid var(--rule);
+}
+.assessment-row:last-child { border-bottom: none; }
+.assessment-label { font-size: 0.82rem; color: var(--muted); }
+.assessment-value { font-size: 0.88rem; font-weight: 600; }
+.assessment-value.high { color: var(--danger); }
+.assessment-value.mid { color: var(--warn); }
+.assessment-value.low { color: var(--accent); }
+
+/* ===== 帮助按钮和提示 ===== */
+.help-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 1px solid var(--rule); background: var(--bg3);
+  color: var(--muted); font-size: 0.68rem; cursor: pointer;
+  transition: all 0.2s; margin-left: 0.3rem; vertical-align: middle; flex-shrink: 0;
+}
+.help-btn:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+.help-tooltip {
+  display: none; position: absolute; z-index: 100;
+  background: var(--ink); color: #fff; border-radius: var(--radius-sm);
+  padding: 0.6rem 0.8rem; font-size: 0.75rem; line-height: 1.5;
+  max-width: 280px; top: 100%; right: 0; margin-top: 4px;
+}
+.help-tooltip.show { display: block !important; }
+
+/* ===== 评级徽章 + 调优日志 ===== */
+.grade-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0.8rem 1.2rem; border-radius: var(--radius);
+  margin-bottom: 1rem; gap: 1rem; flex-wrap: wrap;
+}
+.grade-bar.grade-a { background: rgba(27, 122, 61, 0.08); border: 1px solid var(--accent); }
+.grade-bar.grade-b { background: var(--warn-light); border: 1px solid var(--warn); }
+.grade-bar.grade-c { background: var(--accent2-light); border: 1px solid var(--accent2); }
+.grade-bar.grade-d { background: var(--danger-light); border: 1px solid var(--danger); }
+.grade-left { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.grade-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; border-radius: 50%; font-size: 1.2rem;
+  font-weight: 800; color: #fff; flex-shrink: 0;
+}
+.grade-a .grade-badge { background: var(--accent); }
+.grade-b .grade-badge { background: var(--warn); }
+.grade-c .grade-badge { background: var(--accent2); }
+.grade-d .grade-badge { background: var(--danger); }
+.grade-text { font-size: 0.88rem; font-weight: 600; color: var(--ink); }
+.grade-right { display: flex; gap: 0.8rem; flex-wrap: wrap; }
+.grade-meta { font-size: 0.78rem; color: var(--muted); }
+
+/* 每日营养达标表格 */
+.nutrition-table-wrap { overflow-x: auto; margin-bottom: 1.2rem; border-radius: var(--radius); border: 1px solid var(--rule); }
+.nutrition-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.nutrition-table th { background: var(--bg3); padding: 0.5rem 0.7rem; text-align: center; font-weight: 700; border-bottom: 2px solid var(--rule); white-space: nowrap; }
+.nutrition-table td { padding: 0.45rem 0.7rem; text-align: center; border-bottom: 1px solid var(--rule); }
+.nutrition-table tr:last-child td { border-bottom: none; }
+.nutrition-table tr.pass { background: rgba(27, 122, 61, 0.04); }
+.nutrition-table tr.fail { background: rgba(192, 57, 43, 0.04); }
+.nutrition-table tr.target-row { font-weight: 700; background: var(--bg3); }
+.pass-tag { color: var(--accent); font-weight: 700; }
+.fail-tag { color: var(--danger); font-weight: 700; }
+
+/* 调优日志 */
+.optimization-log { margin-bottom: 1.2rem; }
+.opt-log-day { margin-bottom: 0.6rem; padding: 0.6rem 0.8rem; background: var(--bg3); border-radius: var(--radius-sm); border-left: 3px solid var(--ai); }
+.opt-log-day-header { font-size: 0.82rem; font-weight: 700; color: var(--ink); margin-bottom: 0.3rem; }
+.opt-log-item { font-size: 0.78rem; color: var(--muted); padding: 0.15rem 0 0.15rem 0.8rem; position: relative; }
+.opt-log-item::before { content: '→'; position: absolute; left: 0; color: var(--ai); }

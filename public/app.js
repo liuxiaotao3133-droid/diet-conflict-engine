@@ -66,6 +66,215 @@ function collectInput() {
   };
 }
 
+// ===== 认证模块 =====
+
+let authToken = localStorage.getItem('diet_token');
+let currentUser = localStorage.getItem('diet_user');
+
+function getAuthHeaders() {
+  const h = { 'Content-Type': 'application/json' };
+  if (authToken) h['Authorization'] = `Bearer ${authToken}`;
+  return h;
+}
+
+function updateAuthUI() {
+  const userBadge = document.getElementById('user-status-badge');
+  const btnAuth = document.getElementById('btn-auth');
+  const btnHistory = document.getElementById('btn-history');
+  if (authToken && currentUser) {
+    userBadge.textContent = currentUser;
+    userBadge.style.display = 'inline-block';
+    btnAuth.textContent = '退出';
+    btnHistory.style.display = 'inline-block';
+  } else {
+    userBadge.style.display = 'none';
+    btnAuth.textContent = '登录';
+    btnHistory.style.display = 'none';
+  }
+}
+
+async function doLogin(username, password) {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || '登录失败');
+  authToken = data.token;
+  currentUser = data.user.username;
+  localStorage.setItem('diet_token', authToken);
+  localStorage.setItem('diet_user', currentUser);
+  updateAuthUI();
+  loadHistory();
+  restoreLastInput();
+}
+
+async function doRegister(username, password) {
+  const res = await fetch('/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || '注册失败');
+  authToken = data.token;
+  currentUser = data.user.username;
+  localStorage.setItem('diet_token', authToken);
+  localStorage.setItem('diet_user', currentUser);
+  updateAuthUI();
+}
+
+function logout() {
+  authToken = null;
+  currentUser = null;
+  localStorage.removeItem('diet_token');
+  localStorage.removeItem('diet_user');
+  updateAuthUI();
+  document.getElementById('history-sidebar').style.display = 'none';
+}
+
+// ===== 历史记录 =====
+
+async function loadHistory() {
+  if (!authToken) return;
+  try {
+    const res = await fetch('/api/history', { headers: getAuthHeaders() });
+    if (!res.ok) return;
+    const data = await res.json();
+    renderHistoryList(data.history || []);
+  } catch (e) { console.error('loadHistory', e); }
+}
+
+function renderHistoryList(history) {
+  const list = document.getElementById('history-list');
+  list.textContent = '';
+  if (history.length === 0) {
+    list.appendChild(el('div', { className: 'placeholder', text: '暂无历史记录' }));
+    return;
+  }
+  history.forEach(h => {
+    const item = el('div', { className: 'history-item' });
+    const time = new Date(h.createdAt).toLocaleString('zh-CN');
+    item.appendChild(el('div', { className: 'history-item-time', text: time }));
+    const diseases = [];
+    if (h.diseases) {
+      if (h.diseases.stroke) diseases.push('脑梗');
+      if (h.diseases.diabetes) diseases.push('糖尿病');
+      if (h.diseases.heartFailure) diseases.push(`心衰${h.diseases.heartFailure}级`);
+    }
+    item.appendChild(el('div', { className: 'history-item-summary', text: diseases.join(' + ') || '方案' }));
+    item.addEventListener('click', () => loadHistoryDetail(h.id));
+    list.appendChild(item);
+  });
+}
+
+async function loadHistoryDetail(id) {
+  try {
+    const res = await fetch(`/api/history/${id}`, { headers: getAuthHeaders() });
+    if (!res.ok) return;
+    const entry = await res.json();
+    if (entry.input) restoreInput(entry.input);
+    if (entry.engineResult) {
+      currentEngineResult = entry.engineResult;
+      renderBoundaries(entry.engineResult);
+      renderWarnings(entry.engineResult);
+      updateStatusBadge(entry.engineResult.conflictCount || 0);
+    }
+    if (entry.aiResult) {
+      currentAIResult = entry.aiResult;
+      renderAIPlan(entry.aiResult);
+    }
+    if (entry.recipePlan) {
+      currentPlan = entry.recipePlan;
+      renderRecipe(entry.recipePlan, entry.engineResult || currentEngineResult);
+    }
+    document.getElementById('history-sidebar').style.display = 'none';
+  } catch (e) { console.error('loadHistoryDetail', e); }
+}
+
+async function saveCurrentToHistory() {
+  if (!authToken || !currentInput) return;
+  try {
+    await fetch('/api/history/save', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({
+        input: currentInput,
+        engineResult: currentEngineResult,
+        aiResult: currentAIResult,
+        recipePlan: currentPlan,
+      }),
+    });
+  } catch (e) { console.error('saveHistory', e); }
+}
+
+// ===== 输入恢复 =====
+
+function restoreInput(input) {
+  if (!input) return;
+  if (input.stroke) {
+    if (input.stroke.phase) document.getElementById('stroke-phase').value = input.stroke.phase;
+    if (input.stroke.dysphagia != null) document.getElementById('stroke-dysphagia').value = input.stroke.dysphagia;
+  }
+  if (input.diabetes) {
+    if (input.diabetes.type != null) document.getElementById('dm-type').value = input.diabetes.type;
+    if (input.diabetes.nephropathy) document.getElementById('dm-nephropathy').value = input.diabetes.nephropathy;
+  }
+  if (input.heartFailure) {
+    if (input.heartFailure.nyha != null) document.getElementById('hf-nyha').value = input.heartFailure.nyha;
+    if (input.heartFailure.congestion) document.getElementById('hf-congestion').value = input.heartFailure.congestion;
+    if (input.heartFailure.cachexia) document.getElementById('hf-cachexia').value = input.heartFailure.cachexia;
+  }
+  if (input.medications) {
+    restoreCheckboxes('cardiac-meds', input.medications.cardiac);
+    restoreCheckboxes('anticoag-meds', input.medications.anticoagulant);
+    restoreCheckboxes('dm-meds', input.medications.diabetes);
+    restoreCheckboxes('lipid-meds', input.medications.lipid);
+  }
+  if (input.vitals) {
+    if (input.vitals.age != null) document.getElementById('vitals-age').value = input.vitals.age;
+    if (input.vitals.weight != null) document.getElementById('vitals-weight').value = input.vitals.weight;
+    if (input.vitals.height != null) document.getElementById('vitals-height').value = input.vitals.height;
+    if (input.vitals.activity) document.getElementById('vitals-activity').value = input.vitals.activity;
+    const w = parseFloat(document.getElementById('vitals-weight').value);
+    const h = parseFloat(document.getElementById('vitals-height').value);
+    if (w && h) document.getElementById('vitals-bmi').value = calcBMI(w, h).toFixed(1);
+  }
+  // 触发吞咽提示更新
+  document.getElementById('stroke-dysphagia').dispatchEvent(new Event('change'));
+}
+
+function restoreCheckboxes(groupId, values) {
+  if (!values || !Array.isArray(values)) return;
+  const group = document.getElementById(groupId);
+  if (!group) return;
+  group.querySelectorAll('.cb-item').forEach(item => {
+    const cb = item.querySelector('input[type="checkbox"]');
+    if (cb) {
+      cb.checked = values.includes(cb.value);
+      item.classList.toggle('active', cb.checked);
+    }
+  });
+}
+
+async function restoreLastInput() {
+  if (!authToken) return;
+  try {
+    const res = await fetch('/api/history', { headers: getAuthHeaders() });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.history && data.history.length > 0) {
+      const latest = data.history[0];
+      const detail = await fetch(`/api/history/${latest.id}`, { headers: getAuthHeaders() });
+      if (detail.ok) {
+        const entry = await detail.json();
+        if (entry.input) restoreInput(entry.input);
+      }
+    }
+  } catch (e) { console.error('restoreLastInput', e); }
+}
+
 // ===== API 调用 =====
 
 async function callAIDietPlan(input) {
@@ -109,7 +318,7 @@ async function callRecipeGen(input) {
 
 // ===== AI 推荐渲染 =====
 
-function renderAIPlan(aiResult) {
+function renderAIPlan(aiResult, fullResponse) {
   const container = document.getElementById('ai-content');
   container.textContent = '';
 
@@ -119,6 +328,75 @@ function renderAIPlan(aiResult) {
   }
 
   const plan = aiResult.plan;
+  const opt = fullResponse?.optimization || aiResult.optimization || {};
+
+  // 评级徽章 + 调优信息
+  if (opt.grade) {
+    const gradeBar = el('div', { className: `grade-bar grade-${opt.grade.toLowerCase()}` });
+    const gradeLeft = el('div', { className: 'grade-left' });
+    gradeLeft.appendChild(el('span', { className: 'grade-badge', text: opt.grade }));
+    const gradeText = opt.grade_a_achieved
+      ? '营养师评估A级达标 · 已通过全部安全约束'
+      : `评级 ${opt.grade} · 部分指标未达标，建议人工复核`;
+    gradeLeft.appendChild(el('span', { className: 'grade-text', text: gradeText }));
+    gradeBar.appendChild(gradeLeft);
+
+    const gradeRight = el('div', { className: 'grade-right' });
+    if (opt.iterations) {
+      gradeRight.appendChild(el('span', { className: 'grade-meta', text: `调优迭代 ${opt.iterations} 次` }));
+    }
+    if (opt.grade_details?.summary) {
+      const s = opt.grade_details.summary;
+      const passDays = (opt.grade_details.dayMetrics || []).filter(d =>
+        d.energyOk && d.kOk && d.naOk && d.fluidOk && d.proteinOk
+      ).length;
+      gradeRight.appendChild(el('span', { className: 'grade-meta', text: `达标 ${passDays}/7 天` }));
+    }
+    gradeBar.appendChild(gradeRight);
+    container.appendChild(gradeBar);
+  }
+
+  // 每日营养达标表格
+  if (opt.grade_details?.dayMetrics?.length > 0) {
+    container.appendChild(el('div', { className: 'ai-section-title', text: '每日营养达标分析' }));
+    const tableWrap = el('div', { className: 'nutrition-table-wrap' });
+    const table = el('table', { className: 'nutrition-table' });
+    const thead = el('thead');
+    thead.innerHTML = '<tr><th>天</th><th>能量(kcal)</th><th>蛋白质(g)</th><th>钾(mg)</th><th>钠(mg)</th><th>液体(ml)</th><th>结果</th></tr>';
+    table.appendChild(thead);
+    const tbody = el('tbody');
+    const summary = opt.grade_details.summary || {};
+    opt.grade_details.dayMetrics.forEach(d => {
+      const tr = el('tr');
+      const allPass = d.energyOk && d.kOk && d.naOk && d.fluidOk && d.proteinOk;
+      tr.className = allPass ? 'pass' : 'fail';
+      tr.innerHTML = `<td>Day ${d.day}</td><td>${d.energy}</td><td>${parseFloat(d.protein).toFixed(4)}</td><td>${parseFloat(d.potassium).toFixed(4)}</td><td>${parseFloat(d.sodium).toFixed(4)}</td><td>${d.fluid}</td><td class="${allPass ? 'pass-tag' : 'fail-tag'}">${allPass ? 'PASS' : 'FAIL'}</td>`;
+      tbody.appendChild(tr);
+    });
+    if (summary.targetEnergy) {
+      const tr = el('tr', { className: 'target-row' });
+      tr.innerHTML = `<td>目标/限制</td><td>${summary.targetEnergy}</td><td>≥${summary.proteinTarget}</td><td>≤${summary.kLimit}</td><td>≤${summary.naLimit}</td><td>≤${summary.fluidLimit}</td><td>—</td>`;
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    tableWrap.appendChild(table);
+    container.appendChild(tableWrap);
+  }
+
+  // 调优日志
+  if (opt.log?.length > 0) {
+    container.appendChild(el('div', { className: 'ai-section-title', text: '自动调优日志' }));
+    const logDiv = el('div', { className: 'optimization-log' });
+    opt.log.forEach(dayLog => {
+      const dayItem = el('div', { className: 'opt-log-day' });
+      dayItem.appendChild(el('div', { className: 'opt-log-day-header', text: `Day ${dayLog.day}` }));
+      dayLog.adjustments.forEach(adj => {
+        dayItem.appendChild(el('div', { className: 'opt-log-item', text: adj }));
+      });
+      logDiv.appendChild(dayItem);
+    });
+    container.appendChild(logDiv);
+  }
 
   // 头部
   const header = el('div', { className: 'ai-plan-header' });
@@ -375,9 +653,9 @@ function renderRecipe(plan, engineResult) {
         const nutGrid = el('div', { className: 'meal-nutrition-grid' });
         const nutrients = [
           ['能量', m.nutrition.energy, 'kcal'],
-          ['蛋白', m.nutrition.protein, 'g'],
-          ['钠', m.nutrition.sodium, 'mg'],
-          ['钾', m.nutrition.potassium, 'mg'],
+          ['蛋白', parseFloat(m.nutrition.protein).toFixed(4), 'g'],
+          ['钠', parseFloat(m.nutrition.sodium).toFixed(4), 'mg'],
+          ['钾', parseFloat(m.nutrition.potassium).toFixed(4), 'mg'],
           ['液体', m.nutrition.fluid, 'ml'],
         ];
         nutrients.forEach(([label, val, unit]) => {
@@ -417,9 +695,9 @@ function renderRecipe(plan, engineResult) {
     totalsDiv.appendChild(el('span', { text: '日合计：' }));
     const totals = [
       ['能量', t.energy, 'kcal'],
-      ['蛋白', t.protein, 'g'],
-      ['钠', t.sodium, 'mg'],
-      ['钾', t.potassium, 'mg'],
+      ['蛋白', parseFloat(t.protein).toFixed(4), 'g'],
+      ['钠', parseFloat(t.sodium).toFixed(4), 'mg'],
+      ['钾', parseFloat(t.potassium).toFixed(4), 'mg'],
       ['液体', t.fluid, 'ml'],
     ];
     totals.forEach(([label, val, unit]) => {
@@ -522,7 +800,7 @@ function generateDownloadHTML(input, engineResult, plan, aiResult) {
           ? '<div class="mi">' + escapeHtml(m.ingredients.map(i => `${i.name} ${i.grams}g`).join(' · ')) + '</div>'
           : '';
         const nut = m.nutrition
-          ? `<div class="mn">${escapeHtml(m.nutrition.energy)}kcal | 蛋白${escapeHtml(m.nutrition.protein)}g | 钠${escapeHtml(m.nutrition.sodium)}mg | 钾${escapeHtml(m.nutrition.potassium)}mg | 液体${escapeHtml(m.nutrition.fluid)}ml</div>`
+          ? `<div class="mn">${escapeHtml(m.nutrition.energy)}kcal | 蛋白${parseFloat(m.nutrition.protein).toFixed(4)}g | 钠${parseFloat(m.nutrition.sodium).toFixed(4)}mg | 钾${parseFloat(m.nutrition.potassium).toFixed(4)}mg | 液体${escapeHtml(m.nutrition.fluid)}ml</div>`
           : '';
         return `<div class="meal"><div class="mt">${escapeHtml(m.slot)}</div><div class="mn-name">${escapeHtml(m.name)}</div>${ingreds}${nut}</div>`;
       }).join('');
@@ -538,7 +816,7 @@ function generateDownloadHTML(input, engineResult, plan, aiResult) {
         <h3>${escapeHtml(day.day)}</h3>
         ${mealsHTML}
         <div class="checks">${checksHTML}</div>
-        <div class="totals">日合计：能量${escapeHtml(t.energy)}kcal | 蛋白${escapeHtml(t.protein)}g | 钠${escapeHtml(t.sodium)}mg | 钾${escapeHtml(t.potassium)}mg | 液体${escapeHtml(t.fluid)}ml</div>
+        <div class="totals">日合计：能量${escapeHtml(t.energy)}kcal | 蛋白${parseFloat(t.protein).toFixed(4)}g | 钠${parseFloat(t.sodium).toFixed(4)}mg | 钾${parseFloat(t.potassium).toFixed(4)}mg | 液体${escapeHtml(t.fluid)}ml</div>
       </div>`;
     }).join('');
   }
@@ -761,6 +1039,234 @@ function renderFoodResults(foods) {
   });
 }
 
+// ===== 营养师评估渲染 =====
+
+const ASSESSMENT_HELP = {
+  age: '年龄：影响能量系数（≥75岁×0.85，≥65岁×0.90）和蛋白质推荐量。老年人需注意肌少症风险。',
+  bmi: 'BMI = 体重(kg) / 身高(m)²。<18.5偏瘦，18.5-23.9正常，24-27.9超重，≥28肥胖。',
+  weight: '体重是计算能量和蛋白质需求的基础。心衰患者需关注体重变化，6月内下降>7.5%提示恶病质。',
+  activity: '活动能力影响能量消耗。卧床患者能量系数最低，中度活动需适当增加热量。',
+  diseases: '三病合并时，饮食约束叠加取最严值。脑梗需关注吞咽功能，糖尿病需控糖控碳，心衰需限钠限液。',
+  riskScore: '营养风险评分（0-2低风险，3-5中风险，≥6高风险）。基于年龄、BMI、吞咽障碍、肾病、用药等综合评估。',
+  riskLevel: '风险等级：低=常规饮食指导即可；中=需个性化营养方案；高=建议临床营养师介入。',
+  energy: '每日总能量 = 标准体重 × 活动系数 × 年龄系数。心衰需控制总热量防体重增加。',
+  protein: '蛋白质推荐：≥65岁1.2-1.5g/kg（无肾病）；早期肾病1.0g/kg；显性肾病0.8g/kg。优选优质蛋白。',
+  sodium: '钠限制：心衰<2000mg/日（NYHA III-IV），糖尿病合并高血压<1500mg/日。',
+  potassium: '钾摄入：使用ACEI/ARB/螺内酯时需监测血钾。肾病患者需限制钾摄入<2000mg/日。',
+  fluid: '液体限制：心衰NYHA III-IV<1500ml/日。含汤、粥、水果中的水分也需计入。',
+  boundaries: '安全饮食边界由冲突协调引擎生成，三病约束取最严值。高冲突项已自动裁决。',
+  interactions: '用药-饮食交互风险：华法林需稳定维K摄入；他汀+贝特避免葡萄柚；地高辛需监测血钾。',
+  recipe: '食谱达标分析：7天食谱营养校验通过率。校验包括能量、蛋白质、钠、钾、液体5项。',
+  aiSummary: 'AI推荐摘要：DeepSeek大模型基于安全边界生成的个性化方案，含热量目标和三大营养素比例。',
+  recommendations: '评估建议：基于国家卫健委食养指南、2026脑梗膳食指南、2023糖尿病指南、2024心衰指南生成。',
+  disclaimer: '免责声明：本报告由规则引擎自动生成，仅供参考，不构成医疗诊断。',
+};
+
+function makeHelpBtn(key) {
+  const btn = el('span', { className: 'help-btn', text: '?' });
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.querySelectorAll('.help-tooltip.show').forEach(t => t.classList.remove('show'));
+    const tooltip = el('div', { className: 'help-tooltip', text: ASSESSMENT_HELP[key] || '暂无说明' });
+    btn.parentElement.style.position = 'relative';
+    btn.parentElement.appendChild(tooltip);
+    requestAnimationFrame(() => tooltip.classList.add('show'));
+    const closeHandler = (ev) => {
+      if (!tooltip.contains(ev.target) && ev.target !== btn) {
+        tooltip.classList.remove('show');
+        setTimeout(() => tooltip.remove(), 200);
+        document.removeEventListener('click', closeHandler);
+      }
+    };
+    setTimeout(() => document.addEventListener('click', closeHandler), 0);
+  });
+  return btn;
+}
+
+async function callAssessment(input, engineResult, aiResult, recipePlan) {
+  const res = await fetch('/api/assessment', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ input, engineResult, aiResult, recipePlan }),
+  });
+  if (!res.ok) throw new Error('评估生成失败');
+  return res.json();
+}
+
+function renderAssessment(report) {
+  const section = document.getElementById('assessment-section');
+  section.textContent = '';
+  if (!report) {
+    section.appendChild(el('div', { className: 'placeholder', text: '评估报告生成失败' }));
+    return;
+  }
+
+  // 患者概况
+  const p = report.patientProfile || {};
+  const profileCard = el('div', { className: 'assessment-card' });
+  const pTitle = el('div', { className: 'assessment-card-title', text: '患者概况' });
+  pTitle.appendChild(makeHelpBtn('diseases'));
+  profileCard.appendChild(pTitle);
+  const profileRows = [
+    ['年龄', `${p.age || '—'} 岁`, 'age'],
+    ['BMI', p.bmi || '—', 'bmi'],
+    ['体重', `${p.weight || '—'} kg`, 'weight'],
+    ['身高', `${p.height || '—'} cm`, ''],
+    ['活动能力', { bed: '卧床', limited: '可下床', moderate: '中度活动' }[p.activity] || '—', 'activity'],
+    ['疾病组合', (p.diseases || []).join(' + ') || '—', 'diseases'],
+  ];
+  profileRows.forEach(([label, value, helpKey]) => {
+    const row = el('div', { className: 'assessment-row' });
+    const lab = el('span', { className: 'assessment-label', text: label });
+    if (helpKey) lab.appendChild(makeHelpBtn(helpKey));
+    row.appendChild(lab);
+    row.appendChild(el('span', { className: 'assessment-value', text: String(value) }));
+    profileCard.appendChild(row);
+  });
+  section.appendChild(profileCard);
+
+  // 营养风险评分
+  const r = report.riskAssessment || {};
+  const riskCard = el('div', { className: 'assessment-card' });
+  const rTitle = el('div', { className: 'assessment-card-title', text: '营养风险评分' });
+  rTitle.appendChild(makeHelpBtn('riskScore'));
+  riskCard.appendChild(rTitle);
+  const riskClass = r.level === '高' ? 'high' : r.level === '中' ? 'mid' : 'low';
+  const riskRow = el('div', { className: 'assessment-row' });
+  riskRow.appendChild(el('span', { className: 'assessment-label', text: '风险等级' }));
+  riskRow.appendChild(el('span', { className: `assessment-value ${riskClass}`, text: `${r.level}风险 (${r.score}分)` }));
+  riskCard.appendChild(riskRow);
+  if (r.items && r.items.length > 0) {
+    const itemsRow = el('div', { className: 'assessment-row' });
+    itemsRow.appendChild(el('span', { className: 'assessment-label', text: '风险因素' }));
+    itemsRow.appendChild(el('span', { className: 'assessment-value', text: r.items.join('、') }));
+    riskCard.appendChild(itemsRow);
+  }
+  section.appendChild(riskCard);
+
+  // 营养目标
+  const t = report.nutritionTargets || {};
+  const targetCard = el('div', { className: 'assessment-card' });
+  const tTitle = el('div', { className: 'assessment-card-title', text: '营养目标' });
+  targetCard.appendChild(tTitle);
+  const targetRows = [
+    ['能量', t.energy, 'energy'],
+    ['蛋白质', t.protein, 'protein'],
+    ['钠', t.sodium, 'sodium'],
+    ['钾', t.potassium, 'potassium'],
+    ['液体', t.fluid, 'fluid'],
+  ];
+  targetRows.forEach(([label, value, helpKey]) => {
+    const row = el('div', { className: 'assessment-row' });
+    const lab = el('span', { className: 'assessment-label', text: label });
+    lab.appendChild(makeHelpBtn(helpKey));
+    row.appendChild(lab);
+    row.appendChild(el('span', { className: 'assessment-value', text: value || '—' }));
+    targetCard.appendChild(row);
+  });
+  section.appendChild(targetCard);
+
+  // 安全饮食边界
+  if (report.safetyBoundaries && report.safetyBoundaries.length > 0) {
+    const bCard = el('div', { className: 'assessment-card' });
+    const bTitle = el('div', { className: 'assessment-card-title', text: '安全饮食边界' });
+    bTitle.appendChild(makeHelpBtn('boundaries'));
+    bCard.appendChild(bTitle);
+    report.safetyBoundaries.forEach(b => {
+      const row = el('div', { className: 'assessment-row' });
+      row.appendChild(el('span', { className: 'assessment-label', text: b.label || '—' }));
+      const valSpan = el('span', { className: `assessment-value ${b.conflict === 'high' ? 'high' : b.conflict === 'mid' ? 'mid' : 'low'}`, text: b.value || '—' });
+      row.appendChild(valSpan);
+      bCard.appendChild(row);
+    });
+    section.appendChild(bCard);
+  }
+
+  // 用药-饮食交互风险
+  if (report.drugFoodInteractions && report.drugFoodInteractions.length > 0) {
+    const iCard = el('div', { className: 'assessment-card' });
+    const iTitle = el('div', { className: 'assessment-card-title', text: '用药-饮食交互风险' });
+    iTitle.appendChild(makeHelpBtn('interactions'));
+    iCard.appendChild(iTitle);
+    report.drugFoodInteractions.forEach(i => {
+      const row = el('div', { className: 'assessment-row' });
+      row.appendChild(el('span', { className: 'assessment-label', text: i.level === 'high' ? '高风险' : '中风险' }));
+      row.appendChild(el('span', { className: `assessment-value ${i.level === 'high' ? 'high' : 'mid'}`, text: i.text }));
+      iCard.appendChild(row);
+    });
+    section.appendChild(iCard);
+  }
+
+  // 食谱达标分析
+  if (report.recipeAnalysis) {
+    const ra = report.recipeAnalysis;
+    const raCard = el('div', { className: 'assessment-card' });
+    const raTitle = el('div', { className: 'assessment-card-title', text: '食谱达标分析' });
+    raTitle.appendChild(makeHelpBtn('recipe'));
+    raCard.appendChild(raTitle);
+    const raRows = [
+      ['校验通过', `${ra.allPassDays}/7天`, ''],
+      ['日均能量', `${ra.avgEnergy} kcal`, ''],
+      ['日均钠', `${ra.avgSodium} mg`, ''],
+      ['日均液体', `${ra.avgFluid} ml`, ''],
+      ['食谱池', `${ra.recipePoolSize} 份`, ''],
+    ];
+    raRows.forEach(([label, value]) => {
+      const row = el('div', { className: 'assessment-row' });
+      row.appendChild(el('span', { className: 'assessment-label', text: label }));
+      row.appendChild(el('span', { className: 'assessment-value', text: value }));
+      raCard.appendChild(row);
+    });
+    section.appendChild(raCard);
+  }
+
+  // AI推荐摘要
+  if (report.aiSummary) {
+    const ai = report.aiSummary;
+    const aiCard = el('div', { className: 'assessment-card' });
+    const aiTitle = el('div', { className: 'assessment-card-title', text: 'AI推荐摘要' });
+    aiTitle.appendChild(makeHelpBtn('aiSummary'));
+    aiCard.appendChild(aiTitle);
+    const aiRows = [
+      ['每日热量', ai.dailyCalories ? `${ai.dailyCalories} kcal` : '—'],
+      ['三大营养素', ai.macronutrients ? JSON.stringify(ai.macronutrients) : '—'],
+      ['疾病原则数', ai.diseasePrinciplesCount || 0],
+      ['安全提示数', ai.safetyNotesCount || 0],
+    ];
+    aiRows.forEach(([label, value]) => {
+      const row = el('div', { className: 'assessment-row' });
+      row.appendChild(el('span', { className: 'assessment-label', text: label }));
+      row.appendChild(el('span', { className: 'assessment-value', text: String(value) }));
+      aiCard.appendChild(row);
+    });
+    section.appendChild(aiCard);
+  }
+
+  // 评估建议
+  if (report.recommendations && report.recommendations.length > 0) {
+    const recCard = el('div', { className: 'assessment-card' });
+    const recTitle = el('div', { className: 'assessment-card-title', text: '评估建议' });
+    recTitle.appendChild(makeHelpBtn('recommendations'));
+    recCard.appendChild(recTitle);
+    report.recommendations.forEach(rec => {
+      recCard.appendChild(el('div', { className: 'assessment-row', html: `<span class="assessment-value low" style="font-size:0.82rem">${escapeHtml(rec)}</span>` }));
+    });
+    section.appendChild(recCard);
+  }
+
+  // 免责声明
+  const discCard = el('div', { className: 'assessment-card' });
+  discCard.appendChild(el('div', { className: 'assessment-card-title', text: '免责声明' }));
+  const discRow = el('div', { className: 'assessment-row' });
+  discRow.appendChild(el('span', { className: 'assessment-label' }));
+  const discLabel = el('span', { className: 'assessment-label' });
+  discLabel.appendChild(makeHelpBtn('disclaimer'));
+  discRow.appendChild(discLabel);
+  discRow.appendChild(el('span', { className: 'assessment-value', text: report.disclaimer || '' }));
+  discCard.appendChild(discRow);
+  section.appendChild(discCard);
+}
+
 // ===== 事件绑定 =====
 
 let currentInput = null;
@@ -856,7 +1362,7 @@ function init() {
             text: aiResult.reason,
           }));
         } else {
-          renderAIPlan(aiResult.ai);
+          renderAIPlan(aiResult.ai, aiResult);
         }
       } catch (aiErr) {
         currentAIResult = null;
@@ -886,6 +1392,21 @@ function init() {
           }));
         }
       }
+
+      // 营养师评估报告
+      try {
+        const assessmentReport = await callAssessment(input, engineResult, currentAIResult, currentPlan);
+        renderAssessment(assessmentReport);
+      } catch (assessErr) {
+        document.getElementById('assessment-section').textContent = '';
+        document.getElementById('assessment-section').appendChild(el('div', {
+          className: 'placeholder',
+          text: `评估报告生成失败: ${assessErr.message}`,
+        }));
+      }
+
+      // 保存到历史记录（已登录时）
+      if (authToken) saveCurrentToHistory();
     } catch (err) {
       alert('生成失败: ' + err.message);
     } finally {
@@ -925,6 +1446,86 @@ function init() {
   foodSearchInput.addEventListener('keydown', e => {
     if (e.key === 'Enter') searchFoods();
   });
+
+  // ===== 认证 UI 事件 =====
+  updateAuthUI();
+
+  // 登录/退出按钮
+  document.getElementById('btn-auth').addEventListener('click', () => {
+    if (authToken) {
+      logout();
+    } else {
+      document.getElementById('auth-modal').style.display = 'flex';
+    }
+  });
+
+  // 关闭弹窗
+  document.getElementById('auth-close').addEventListener('click', () => {
+    document.getElementById('auth-modal').style.display = 'none';
+  });
+
+  // 点击遮罩关闭
+  document.getElementById('auth-modal').addEventListener('click', (e) => {
+    if (e.target.id === 'auth-modal') {
+      e.target.style.display = 'none';
+    }
+  });
+
+  // Tab 切换
+  document.querySelectorAll('.auth-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.authTab;
+      document.querySelectorAll('.auth-tab').forEach(t => t.classList.toggle('active', t === tab));
+      document.getElementById('auth-form-login').style.display = target === 'login' ? 'block' : 'none';
+      document.getElementById('auth-form-register').style.display = target === 'register' ? 'block' : 'none';
+    });
+  });
+
+  // 登录
+  document.getElementById('btn-login').addEventListener('click', async () => {
+    const username = document.getElementById('login-username').value.trim();
+    const password = document.getElementById('login-password').value;
+    const errEl = document.getElementById('login-error');
+    errEl.textContent = '';
+    if (!username || !password) { errEl.textContent = '请输入用户名和密码'; return; }
+    try {
+      await doLogin(username, password);
+      document.getElementById('auth-modal').style.display = 'none';
+    } catch (e) { errEl.textContent = e.message; }
+  });
+
+  // 注册
+  document.getElementById('btn-register').addEventListener('click', async () => {
+    const username = document.getElementById('reg-username').value.trim();
+    const password = document.getElementById('reg-password').value;
+    const errEl = document.getElementById('reg-error');
+    errEl.textContent = '';
+    if (!username || username.length < 2) { errEl.textContent = '用户名至少2个字符'; return; }
+    if (!password || password.length < 6) { errEl.textContent = '密码至少6位'; return; }
+    try {
+      await doRegister(username, password);
+      document.getElementById('auth-modal').style.display = 'none';
+      loadHistory();
+    } catch (e) { errEl.textContent = e.message; }
+  });
+
+  // 历史记录按钮
+  document.getElementById('btn-history').addEventListener('click', () => {
+    const sidebar = document.getElementById('history-sidebar');
+    sidebar.style.display = sidebar.style.display === 'none' ? 'block' : 'none';
+    if (sidebar.style.display === 'block') loadHistory();
+  });
+
+  // 关闭历史侧边栏
+  document.getElementById('history-close').addEventListener('click', () => {
+    document.getElementById('history-sidebar').style.display = 'none';
+  });
+
+  // 已登录用户自动加载历史和恢复输入
+  if (authToken) {
+    loadHistory();
+    restoreLastInput();
+  }
 }
 
 document.addEventListener('DOMContentLoaded', init);

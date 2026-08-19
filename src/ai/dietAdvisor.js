@@ -201,11 +201,20 @@ ${CALORIE_REFERENCE}
 
   plan = validateAICalories(plan);
 
+  const optimizationResult = optimizeUntilGradeA(plan, engineResult, input);
+
   return {
-    plan,
+    plan: optimizationResult.plan,
     raw_content: content,
     model,
     usage: data.usage,
+    optimization: {
+      grade: optimizationResult.grade,
+      grade_a_achieved: optimizationResult.grade === 'A',
+      iterations: optimizationResult.plan.optimization?.iterations || 1,
+      log: optimizationResult.plan.optimization?.log || [],
+      grade_details: optimizationResult.metrics,
+    },
   };
 }
 
@@ -264,4 +273,461 @@ function validateAICalories(plan) {
   return plan;
 }
 
-export { isConfigured, generateAIDietPlan };
+// ============================================================
+// AI 食谱自动调优闭环
+// 流程：营养师评估 → 高钾食材替换 → 液体约束修正 → 能量调优 → 重新评级 → 达到A级才输出
+// ============================================================
+
+const FOOD_ALIASES = {
+  '鸡胸肉': '鸡', '鸡腿': '鸡', '鸡肉': '鸡', '牛瘦肉': '牛肉', '瘦牛肉': '牛肉',
+  '猪瘦肉': '猪肉', '瘦猪肉': '猪肉', '鲈鱼': '鲈', '鳕鱼': '鳕', '北豆腐': '豆腐',
+  '南豆腐': '豆腐', '嫩豆腐': '豆腐', '全麦面包': '面包', '全麦馒头': '馒头',
+  '西蓝花': '西兰花', '土豆': '马铃薯', '地瓜': '红薯', '圣女果': '番茄', '西红柿': '番茄',
+};
+
+const LIQUID_KEYWORDS = ['豆浆', '牛乳', '牛奶', '酸奶', '粥', '汤', '汁', '羹', '奶'];
+
+const LOW_K_FOODS = {
+  '蔬菜': [
+    { name: '冬瓜', keywords: ['菠菜', '西兰花', '土豆', '番茄', '蘑菇', '紫菜', '海带'] },
+    { name: '白菜', keywords: ['菠菜', '西兰花', '油菜'] },
+    { name: '黄瓜', keywords: ['番茄', '茄子'] },
+    { name: '圆白菜', keywords: ['生菜', '菠菜'] },
+    { name: '西葫芦', keywords: ['茄子', '番茄'] },
+  ],
+  '水果': [
+    { name: '苹果', keywords: ['香蕉', '橙', '橘', '猕猴桃', '枣'] },
+    { name: '柚', keywords: ['香蕉', '橙', '橘'] },
+  ],
+  '主食': [
+    { name: '米饭', keywords: ['马铃薯', '红薯', '山药'] },
+    { name: '面条', keywords: ['马铃薯'] },
+  ],
+};
+
+const AVOID_KEYWORDS = ['脱水', '干', '粉', '酱', '腌', '熏', '罐头', '速食', '方便', '油炸', '冻', '花叶', '白皮'];
+
+function filterAvoidFoods(results) {
+  return results.filter(r => !AVOID_KEYWORDS.some(kw => r.name.includes(kw)));
+}
+
+function stripQualifiers(foodName) {
+  return foodName.replace(/[（(][^）)]*[）)]/g, '').trim();
+}
+
+function matchFoodToDB(foodName) {
+  const stripped = stripQualifiers(foodName);
+
+  let results = searchFoods(stripped, 10);
+  let clean = filterAvoidFoods(results);
+  if (clean.length > 0) return clean[0];
+
+  const alias = FOOD_ALIASES[stripped] || FOOD_ALIASES[foodName];
+  if (alias) {
+    results = searchFoods(alias, 10);
+    clean = filterAvoidFoods(results);
+    if (clean.length > 0) return clean[0];
+  }
+
+  for (let l = stripped.length - 1; l >= 2; l--) {
+    results = searchFoods(stripped.substring(0, l), 10);
+    clean = filterAvoidFoods(results);
+    if (clean.length > 0) return clean[0];
+  }
+
+  return results.length > 0 ? filterAvoidFoods(results)[0] || results[0] : null;
+}
+
+function isLiquidFood(name) {
+  return LIQUID_KEYWORDS.some(kw => name.includes(kw));
+}
+
+function findLowKReplacement(foodName) {
+  for (const category of Object.values(LOW_K_FOODS)) {
+    for (const entry of category) {
+      if (entry.keywords.some(kw => foodName.includes(kw))) {
+        const results = searchFoods(entry.name, 1);
+        if (results.length > 0 && (results[0].potassium || 0) < 200) {
+          return results[0];
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function extractGrams(amountStr) {
+  const m = String(amountStr).match(/(\d+)/);
+  return m ? parseInt(m[1]) : 100;
+}
+
+function calculateDayNutrition(dayIngredients) {
+  const ingredients = dayIngredients
+    .filter(i => i.foodId)
+    .map(i => ({ foodId: i.foodId, grams: i.grams }));
+  if (ingredients.length === 0) return { energy: 0, protein: 0, potassium: 0, sodium: 0, fluid: 0 };
+  const nutrition = calculateNutrition(ingredients);
+  const liquidWater = dayIngredients
+    .filter(i => isLiquidFood(i.name))
+    .reduce((sum, i) => sum + i.grams * 0.85, 0);
+  const cookingWater = Math.min(dayIngredients.length * 30, 200);
+  return {
+    energy: nutrition.energy,
+    protein: nutrition.protein,
+    potassium: nutrition.potassium,
+    sodium: nutrition.sodium,
+    fluid: Math.round(liquidWater + cookingWater),
+  };
+}
+
+function gradePlan(plan, limits) {
+  const { targetEnergy, kLimit, naLimit, fluidLimit, weight } = limits;
+  const proteinTarget = weight ? Math.round(weight * 1.0) : 60;
+  const TOLERANCE = 0.02;
+  const kLimitEff = kLimit * (1 + TOLERANCE);
+  const naLimitEff = naLimit * (1 + TOLERANCE);
+  const fluidLimitEff = fluidLimit * (1 + TOLERANCE);
+
+  const dayMetrics = [];
+  let allEnergyOk = true, allKEOk = true, allNaOk = true, allFluidOk = true, allProteinOk = true;
+  let maxEnergyDeviation = 0;
+  let kViolations = 0, fluidViolations = 0;
+
+  for (const day of plan.weekly_plan || []) {
+    const n = day.daily_nutrition || calculateDayNutritionFromPlan(day);
+    const energyDeviation = Math.abs(n.energy - targetEnergy) / targetEnergy;
+    const energyOk = energyDeviation <= 0.10;
+    const kOk = n.potassium <= kLimitEff;
+    const naOk = n.sodium <= naLimitEff;
+    const fluidOk = n.fluid <= fluidLimitEff;
+    const proteinOk = n.protein >= proteinTarget * 0.9;
+
+    if (!energyOk) allEnergyOk = false;
+    if (!kOk) { allKEOk = false; kViolations++; }
+    if (!naOk) allNaOk = false;
+    if (!fluidOk) { allFluidOk = false; fluidViolations++; }
+    if (!proteinOk) allProteinOk = false;
+    if (energyDeviation > maxEnergyDeviation) maxEnergyDeviation = energyDeviation;
+
+    dayMetrics.push({
+      day: day.day, energy: n.energy, protein: n.protein,
+      potassium: n.potassium, sodium: n.sodium, fluid: n.fluid,
+      energyDeviation: Math.round(energyDeviation * 100),
+      energyOk, kOk, naOk, fluidOk, proteinOk,
+    });
+  }
+
+  const allPass = allEnergyOk && allKEOk && allNaOk && allFluidOk && allProteinOk;
+
+  let grade;
+  if (allPass) {
+    grade = 'A';
+  } else if (maxEnergyDeviation <= 0.15 && kViolations <= 1 && fluidViolations <= 1) {
+    grade = 'B';
+  } else if (maxEnergyDeviation <= 0.25) {
+    grade = 'C';
+  } else {
+    grade = 'D';
+  }
+
+  return {
+    grade,
+    details: {
+      dayMetrics,
+      summary: {
+        targetEnergy, kLimit, naLimit, fluidLimit, proteinTarget,
+        allEnergyOk, allKEOk, allNaOk, allFluidOk, allProteinOk,
+        maxEnergyDeviation: Math.round(maxEnergyDeviation * 100),
+        kViolations, fluidViolations,
+      },
+    },
+  };
+}
+
+function calculateDayNutritionFromPlan(day) {
+  const ingredients = [];
+  for (const mealKey of ['breakfast', 'morning_snack', 'lunch', 'afternoon_snack', 'dinner']) {
+    const meal = day[mealKey];
+    if (!meal || !meal.items) continue;
+    for (const item of meal.items) {
+      const match = matchFoodToDB(item.food);
+      if (match) {
+        ingredients.push({ foodId: match.id, grams: extractGrams(item.amount), name: match.name });
+      }
+    }
+  }
+  return calculateDayNutrition(ingredients);
+}
+
+function optimizeAIPortions(plan, engineResult, input, iteration = 1) {
+  if (!plan.weekly_plan) return { plan, grade: 'D', metrics: {} };
+
+  const energyBoundary = engineResult.boundaries.find(b => b.label === '能量');
+  const kBoundary = engineResult.boundaries.find(b => b.rule === 'R2');
+  const fluidBoundary = engineResult.boundaries.find(b => b.label === '液体总量');
+  const naBoundary = engineResult.boundaries.find(b => b.label === '钠摄入');
+
+  const targetEnergy = energyBoundary ? parseInt(energyBoundary.value) || 1600 : 1600;
+  const kLimit = kBoundary?.potassiumLimit || 3500;
+  const fluidLimit = fluidBoundary?.value?.includes('1000') ? 1500 :
+    fluidBoundary?.value?.includes('1500') ? 1500 : 1700;
+  const naLimit = naBoundary ? parseInt(naBoundary.value.match(/\d+/)?.[0]) || 2000 : 2000;
+  const weight = input.vitals?.weight || 60;
+  const proteinTarget = Math.round(weight * 1.0);
+
+  const optimizationLog = [];
+
+  for (const day of plan.weekly_plan) {
+    const dayLog = { day: day.day, adjustments: [] };
+    const dayIngredients = [];
+
+    for (const mealKey of ['breakfast', 'morning_snack', 'lunch', 'afternoon_snack', 'dinner']) {
+      const meal = day[mealKey];
+      if (!meal || !meal.items) continue;
+      meal.items.forEach((item, idx) => {
+        const match = matchFoodToDB(item.food);
+        if (match) {
+          dayIngredients.push({
+            mealKey, itemIndex: idx,
+            foodId: match.id, name: match.name,
+            originalName: item.food,
+            grams: extractGrams(item.amount),
+            isLiquid: isLiquidFood(match.name),
+            potassiumPer100g: match.potassium || 0,
+            energyPer100g: match.energy || 0,
+            proteinPer100g: match.protein || 0,
+            sodiumPer100g: match.sodium || 0,
+          });
+        }
+      });
+    }
+
+    if (dayIngredients.length === 0) continue;
+    let currentNutrition = calculateDayNutrition(dayIngredients);
+
+    // Step 1: 高钾食材替换（在任何放大之前执行）
+    if (currentNutrition.potassium > kLimit * 0.9 || iteration > 1) {
+      for (const ing of dayIngredients) {
+        if (ing.potassiumPer100g > 250) {
+          const replacement = findLowKReplacement(ing.name);
+          if (replacement) {
+            const oldK = ing.potassiumPer100g;
+            const oldName = ing.name;
+            ing.foodId = replacement.id;
+            ing.name = replacement.name;
+            ing.potassiumPer100g = replacement.potassium || 0;
+            ing.energyPer100g = replacement.energy || 0;
+            ing.proteinPer100g = replacement.protein || 0;
+            ing.sodiumPer100g = replacement.sodium || 0;
+            dayLog.adjustments.push(
+              `钾预防：替换高钾食材"${oldName}"→"${replacement.name}"(钾${oldK}→${ing.potassiumPer100g}mg/100g)`
+            );
+          }
+        }
+      }
+      currentNutrition = calculateDayNutrition(dayIngredients);
+    }
+
+    // Step 2: 液体超标 → 激进减少液体食材
+    if (currentNutrition.fluid > fluidLimit) {
+      const excess = currentNutrition.fluid - fluidLimit;
+      const liquidItems = dayIngredients.filter(i => i.isLiquid);
+      const totalLiquidGrams = liquidItems.reduce((s, i) => s + i.grams, 0);
+      const maxReduction = iteration > 1 ? 0.85 : 0.7;
+      const reductionRatio = Math.min(excess / Math.max(totalLiquidGrams, 1), maxReduction);
+      let reduced = 0;
+      for (const ing of liquidItems) {
+        const reduction = Math.round(ing.grams * reductionRatio);
+        ing.grams = Math.max(50, ing.grams - reduction);
+        reduced += reduction;
+      }
+      if (reduced > 0) {
+        dayLog.adjustments.push(
+          `液体超标(${Math.round(currentNutrition.fluid)}→限制${fluidLimit}ml)，减少液体食材${reduced}ml(×${(1 - reductionRatio).toFixed(2)})`
+        );
+      }
+      currentNutrition = calculateDayNutrition(dayIngredients);
+    }
+
+    // Step 3: 能量不足 → 仅放大低钾食材
+    if (currentNutrition.energy < targetEnergy * 0.90) {
+      const lowKItems = dayIngredients.filter(i => i.potassiumPer100g < 200);
+      const targetItems = lowKItems.length > 0 ? lowKItems : dayIngredients;
+      const energyRatio = targetEnergy / Math.max(currentNutrition.energy, 1);
+      let scale = Math.min(energyRatio, 2.5);
+
+      const projectedK = currentNutrition.potassium * scale;
+      if (projectedK > kLimit && currentNutrition.potassium > 0) {
+        const kRoom = kLimit - currentNutrition.potassium * 0.3;
+        const maxScaleByK = kRoom > 0 ? 1 + kRoom / (currentNutrition.potassium * 0.3) : 1.2;
+        scale = Math.min(scale, maxScaleByK, 2.0);
+      }
+
+      for (const ing of targetItems) {
+        ing.grams = Math.max(20, Math.round(ing.grams * scale));
+      }
+      dayLog.adjustments.push(
+        `能量不足(${Math.round(currentNutrition.energy)}→目标${targetEnergy}kcal)，放大低钾食材×${scale.toFixed(2)}`
+      );
+      currentNutrition = calculateDayNutrition(dayIngredients);
+    }
+
+    // Step 4: 钾仍超标 → 减少高钾食材份量
+    if (currentNutrition.potassium > kLimit) {
+      const excess = currentNutrition.potassium - kLimit;
+      const highKItems = dayIngredients
+        .filter(i => i.potassiumPer100g > 150)
+        .sort((a, b) => (b.potassiumPer100g * b.grams) - (a.potassiumPer100g * a.grams));
+      let reduced = 0;
+      for (const ing of highKItems) {
+        if (reduced >= excess) break;
+        const kContrib = ing.potassiumPer100g * ing.grams / 100;
+        if (kContrib > 0) {
+          const ratio = Math.min((excess - reduced) / kContrib, 0.5);
+          ing.grams = Math.max(20, Math.round(ing.grams * (1 - ratio)));
+          reduced += kContrib * ratio;
+          dayLog.adjustments.push(`钾超标：减少"${ing.name}"份量${(ratio * 100).toFixed(0)}%`);
+        }
+      }
+      currentNutrition = calculateDayNutrition(dayIngredients);
+    }
+
+    // Step 5: 蛋白质不足 → 放大低钾蛋白质食材
+    if (currentNutrition.protein < proteinTarget * 0.85) {
+      const proteinItems = dayIngredients.filter(i => i.proteinPer100g > 5 && i.potassiumPer100g < 300);
+      const proteinRatio = proteinTarget / Math.max(currentNutrition.protein, 1);
+      const proteinScale = Math.min(proteinRatio, 2.0);
+      for (const ing of proteinItems) {
+        ing.grams = Math.max(20, Math.round(ing.grams * proteinScale));
+      }
+      const newNutrition = calculateDayNutrition(dayIngredients);
+      if (newNutrition.protein > currentNutrition.protein) {
+        dayLog.adjustments.push(
+          `蛋白质不足(${Math.round(currentNutrition.protein)}→目标${proteinTarget}g)，放大蛋白质食材×${proteinScale.toFixed(2)}`
+        );
+      }
+      currentNutrition = newNutrition;
+    }
+
+    // Step 6: 钠超标 → 减少高钠食材份量
+    if (currentNutrition.sodium > naLimit) {
+      const excess = currentNutrition.sodium - naLimit;
+      const highNaItems = dayIngredients
+        .filter(i => i.sodiumPer100g > 50)
+        .sort((a, b) => (b.sodiumPer100g * b.grams) - (a.sodiumPer100g * a.grams));
+      let reduced = 0;
+      for (const ing of highNaItems) {
+        if (reduced >= excess) break;
+        const naContrib = ing.sodiumPer100g * ing.grams / 100;
+        if (naContrib > 0) {
+          const ratio = Math.min((excess - reduced) / naContrib, 0.6);
+          if (ratio > 0.01) {
+            ing.grams = Math.max(20, Math.round(ing.grams * (1 - ratio)));
+            reduced += naContrib * ratio;
+            dayLog.adjustments.push(`钠超标：减少"${ing.name}"份量${(ratio * 100).toFixed(0)}%`);
+          }
+        }
+      }
+      currentNutrition = calculateDayNutrition(dayIngredients);
+    }
+
+    // Step 7: 能量仍偏高（如Day 7的情况）→ 等比缩减
+    if (currentNutrition.energy > targetEnergy * 1.15) {
+      const scale = targetEnergy / currentNutrition.energy;
+      for (const ing of dayIngredients) {
+        ing.grams = Math.max(20, Math.round(ing.grams * scale));
+      }
+      dayLog.adjustments.push(
+        `能量超标(${Math.round(currentNutrition.energy)}→目标${targetEnergy}kcal)，等比缩减×${scale.toFixed(2)}`
+      );
+      currentNutrition = calculateDayNutrition(dayIngredients);
+    }
+
+    // 回写优化后的克重到plan
+    for (const mealKey of ['breakfast', 'morning_snack', 'lunch', 'afternoon_snack', 'dinner']) {
+      const meal = day[mealKey];
+      if (!meal || !meal.items) continue;
+      const mealIngs = dayIngredients.filter(i => i.mealKey === mealKey);
+      for (const ing of mealIngs) {
+        const item = meal.items[ing.itemIndex];
+        if (item) {
+          item.amount = `${ing.grams}g`;
+          if (ing.name !== item.food) {
+            item.original_food = item.food;
+            item.food = ing.name;
+          }
+        }
+      }
+      if (mealIngs.length > 0) {
+        const mealNutrition = calculateNutrition(
+          mealIngs.map(i => ({ foodId: i.foodId, grams: i.grams }))
+        );
+        meal.calories = `约${Math.round(mealNutrition.energy)} kcal`;
+        meal.verified_calories = true;
+      }
+    }
+
+    day.daily_nutrition = {
+      energy: Math.round(currentNutrition.energy),
+      protein: Math.round(currentNutrition.protein),
+      potassium: Math.round(currentNutrition.potassium),
+      sodium: Math.round(currentNutrition.sodium),
+      fluid: Math.round(currentNutrition.fluid),
+    };
+
+    if (dayLog.adjustments.length > 0) optimizationLog.push(dayLog);
+  }
+
+  const grade = gradePlan(plan, { targetEnergy, kLimit, naLimit, fluidLimit, weight });
+
+  plan.optimization = {
+    applied: optimizationLog.length > 0,
+    log: optimizationLog,
+    grade: grade.grade,
+    grade_details: grade.details,
+    boundaries: { targetEnergy, kLimit, naLimit, fluidLimit, proteinTarget },
+    iteration,
+  };
+
+  return { plan, grade: grade.grade, metrics: grade.details };
+}
+
+function optimizeUntilGradeA(plan, engineResult, input, maxIterations = 4) {
+  let result = optimizeAIPortions(plan, engineResult, input, 1);
+  let iterations = 1;
+
+  while (result.grade !== 'A' && iterations < maxIterations) {
+    const prevGrade = result.grade;
+    const prevMaxDev = result.metrics?.summary?.maxEnergyDeviation || 100;
+    const prevKViolations = result.metrics?.summary?.kViolations || 0;
+    const prevFluidViolations = result.metrics?.summary?.fluidViolations || 0;
+
+    result = optimizeAIPortions(result.plan, engineResult, input, iterations + 1);
+    iterations++;
+
+    if (result.plan.optimization) {
+      result.plan.optimization.iterations = iterations;
+    }
+
+    const currMaxDev = result.metrics?.summary?.maxEnergyDeviation || 100;
+    const currKViolations = result.metrics?.summary?.kViolations || 0;
+    const currFluidViolations = result.metrics?.summary?.fluidViolations || 0;
+
+    if (result.grade === prevGrade &&
+        currMaxDev >= prevMaxDev &&
+        currKViolations >= prevKViolations &&
+        currFluidViolations >= prevFluidViolations) {
+      break;
+    }
+  }
+
+  if (result.plan.optimization) {
+    result.plan.optimization.final_grade = result.grade;
+    result.plan.optimization.iterations = iterations;
+    result.plan.optimization.grade_a_achieved = result.grade === 'A';
+  }
+
+  return result;
+}
+
+export { isConfigured, generateAIDietPlan, optimizeUntilGradeA, gradePlan };

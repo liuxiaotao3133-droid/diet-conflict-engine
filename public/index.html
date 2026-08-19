@@ -8,6 +8,50 @@
 </head>
 <body>
 <div class="app">
+
+  <!-- 认证弹窗 -->
+  <div class="auth-modal" id="auth-modal" style="display:none;">
+    <div class="auth-modal-content">
+      <div class="auth-tabs">
+        <div class="auth-tab active" data-auth-tab="login">登录</div>
+        <div class="auth-tab" data-auth-tab="register">注册</div>
+      </div>
+      <div class="auth-form" id="auth-form-login">
+        <div class="auth-field">
+          <label>用户名</label>
+          <input type="text" id="login-username" placeholder="请输入用户名" autocomplete="username">
+        </div>
+        <div class="auth-field">
+          <label>密码</label>
+          <input type="password" id="login-password" placeholder="请输入密码" autocomplete="current-password">
+        </div>
+        <div class="auth-error" id="login-error"></div>
+        <button class="btn-primary" id="btn-login">登录</button>
+      </div>
+      <div class="auth-form" id="auth-form-register" style="display:none;">
+        <div class="auth-field">
+          <label>用户名</label>
+          <input type="text" id="reg-username" placeholder="至少2个字符" autocomplete="username">
+        </div>
+        <div class="auth-field">
+          <label>密码</label>
+          <input type="password" id="reg-password" placeholder="至少6位" autocomplete="new-password">
+        </div>
+        <div class="auth-error" id="reg-error"></div>
+        <button class="btn-primary" id="btn-register">注册</button>
+      </div>
+      <button class="auth-close" id="auth-close">&times;</button>
+    </div>
+  </div>
+
+  <!-- 历史记录侧边栏 -->
+  <div class="history-sidebar" id="history-sidebar" style="display:none;">
+    <div class="history-sidebar-header">
+      <h3>历史记录</h3>
+      <button class="history-close" id="history-close">&times;</button>
+    </div>
+    <div class="history-list" id="history-list"></div>
+  </div>
   <header class="app-header">
     <div class="header-content">
       <div class="header-text">
@@ -15,8 +59,11 @@
         <p>脑梗 + 糖尿病 + 心衰 三病合并 · AI 个性化饮食管理</p>
       </div>
       <div class="header-badges">
-        <span class="version-badge">v0.2</span>
+        <span class="version-badge">v0.3</span>
         <span class="ai-badge" id="ai-status-badge">AI 未启用</span>
+        <span class="user-badge" id="user-status-badge" style="display:none;"></span>
+        <button class="btn-history" id="btn-history" style="display:none;">历史记录</button>
+        <button class="btn-auth" id="btn-auth">登录</button>
       </div>
     </div>
   </header>
@@ -200,6 +247,10 @@
           <span class="tab-icon">M</span>
           <span>一周食谱</span>
         </div>
+        <div class="result-tab" data-tab="assessment">
+          <span class="tab-icon">A</span>
+          <span>营养师评估</span>
+        </div>
       </div>
 
       <!-- AI 推荐面板 -->
@@ -226,6 +277,13 @@
       <div class="tab-content" id="tab-recipe">
         <div id="recipe-section" class="recipe-section">
           <div class="placeholder">点击"生成饮食推荐方案"查看一周食谱</div>
+        </div>
+      </div>
+
+      <!-- 营养师评估面板 -->
+      <div class="tab-content" id="tab-assessment">
+        <div id="assessment-section" class="assessment-section">
+          <div class="placeholder">点击"生成饮食推荐方案"查看营养师评估报告</div>
         </div>
       </div>
 
