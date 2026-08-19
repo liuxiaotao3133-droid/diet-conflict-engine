@@ -90,6 +90,13 @@ const CALORIE_REFERENCE = `
 - 例如：米饭170g = 170 × 117/100 ≈ 199 kcal；鸡蛋50g = 50 × 138/100 ≈ 69 kcal
 - 每日总热量必须接近安全边界中的能量目标（误差±10%以内）
 - 如差距过大，调整食材克重而非虚标热量
+
+## 每餐份量参考（必须达到，以确保总热量达标）
+- 早餐：主食80-100g（干重）+ 蛋白质50-80g + 蔬菜100g + 豆浆/牛奶200ml ≈ 400-500 kcal
+- 午餐：主食150-200g（熟重）+ 蛋白质80-120g + 蔬菜150-200g ≈ 500-700 kcal
+- 晚餐：主食120-180g（熟重）+ 蛋白质60-100g + 蔬菜150g ≈ 400-600 kcal
+- 加餐：水果100-150g 或 酸奶100-150g 或 坚果15-20g ≈ 50-150 kcal
+- 五餐合计必须达到每日能量目标，不可低于目标的85%
 `;
 
 const SYSTEM_PROMPT = `你是专业的临床营养师 AI 助手，专长为脑卒中、糖尿病、心力衰竭三病合并患者的饮食管理。
@@ -146,6 +153,7 @@ ${patientSummary}
 
 ## 安全饮食边界（必须严格遵守）
 ${safetyConstraints}
+${CALORIE_REFERENCE}
 
 请基于以上信息，制定个性化一周（7天）饮食推荐方案。每天3餐+2加餐，标注具体食物和克重。输出严格 JSON 格式。`;
 
@@ -191,12 +199,69 @@ ${safetyConstraints}
     }
   }
 
+  plan = validateAICalories(plan);
+
   return {
     plan,
     raw_content: content,
     model,
     usage: data.usage,
   };
+}
+
+function validateAICalories(plan) {
+  if (!plan.weekly_plan) return plan;
+  let totalCorrections = 0;
+
+  for (const day of plan.weekly_plan) {
+    for (const mealKey of ['breakfast', 'morning_snack', 'lunch', 'afternoon_snack', 'dinner']) {
+      const meal = day[mealKey];
+      if (!meal || !meal.items) continue;
+
+      const ingredients = [];
+      for (const item of meal.items) {
+        let results = searchFoods(item.food, 1);
+        if (results.length === 0) {
+          const aliases = { '鸡胸肉':'鸡','鸡腿':'鸡','鸡肉':'鸡','牛瘦肉':'牛肉','瘦牛肉':'牛肉','猪瘦肉':'猪肉','瘦猪肉':'猪肉','鲈鱼':'鲈','鳕鱼':'鳕','北豆腐':'豆腐','南豆腐':'豆腐','嫩豆腐':'豆腐','全麦面包':'面包','全麦馒头':'馒头','西蓝花':'西兰花','土豆':'马铃薯','地瓜':'红薯','圣女果':'番茄','西红柿':'番茄' };
+          const alias = aliases[item.food];
+          if (alias) results = searchFoods(alias, 1);
+        }
+        if (results.length === 0) {
+          for (let l = item.food.length - 1; l >= 2; l--) {
+            results = searchFoods(item.food.substring(0, l), 1);
+            if (results.length > 0) break;
+          }
+        }
+        if (results.length > 0) {
+          const gramMatch = String(item.amount).match(/(\d+)/);
+          const grams = gramMatch ? parseInt(gramMatch[1]) : 100;
+          ingredients.push({ foodId: results[0].id, grams });
+        }
+      }
+
+      if (ingredients.length > 0) {
+        const actualNutrition = calculateNutrition(ingredients);
+        const labeledCal = parseInt(String(meal.calories).replace(/[^0-9]/g, '')) || 0;
+        const actualCal = Math.round(actualNutrition.energy);
+
+        if (labeledCal > 0 && Math.abs(labeledCal - actualCal) / labeledCal > 0.15) {
+          meal.calories = `约${actualCal} kcal`;
+          meal.calorie_corrected = true;
+          meal.original_calories = `原标注${labeledCal} kcal`;
+          totalCorrections++;
+        }
+      }
+    }
+  }
+
+  if (totalCorrections > 0) {
+    plan.calorie_validation = {
+      corrected_meals: totalCorrections,
+      note: `后端校验发现${totalCorrections}餐热量标注偏差>15%，已根据食物成分数据库重新计算并修正`,
+    };
+  }
+
+  return plan;
 }
 
 export { isConfigured, generateAIDietPlan };

@@ -5,6 +5,7 @@
  */
 
 import { getRecipesWithNutrition, getSubstitutionsForInput } from '../data/recipes.js';
+import { calculateNutrition } from '../data/foodDB.js';
 
 /**
  * Mulberry32 PRNG — 轻量确定性伪随机数生成器
@@ -38,8 +39,12 @@ function filterRecipes(input, engineResult) {
   const dysphagiaLevel = stroke.dysphagia;
   const useWarfarin = medications.anticoagulant.includes('warfarin');
 
+  const kBoundary = engineResult.boundaries.find(b => b.rule === 'R2');
+  const dailyKLimit = kBoundary?.potassiumLimit || 3500;
+  const perRecipeKLimit = Math.round(dailyKLimit * 0.35);
+
   return getRecipesWithNutrition().filter((recipe) => {
-    if (limitPotassium && recipe.nutrition.potassium > 600) return false;
+    if (limitPotassium && recipe.nutrition.potassium > perRecipeKLimit) return false;
     if (dysphagiaLevel >= 2 && recipe.texture === 'normal') return false;
     if (dysphagiaLevel >= 4 && recipe.texture !== 'liquid') return false;
     if (useWarfarin && recipe.nutrition.highVitK) return false;
@@ -55,16 +60,21 @@ function filterRecipes(input, engineResult) {
  * @param {() => number} rng - 随机数生成函数
  * @returns {Object|null}
  */
-function pickMeal(recipes, mealType, usedIds, rng) {
-  const candidates = recipes.filter(
+function pickMeal(recipes, mealType, usedIds, usageCount, rng) {
+  const available = recipes.filter(
     (r) => r.mealType === mealType && !usedIds.has(r.id)
   );
-  const pool = candidates.length > 0 ? candidates : recipes.filter(
-    (r) => r.mealType === mealType
-  );
+  let pool = available;
+  if (pool.length === 0) {
+    pool = recipes.filter((r) => r.mealType === mealType);
+  }
   if (pool.length === 0) return null;
-  const pick = pool[Math.floor(rng() * pool.length)];
+
+  pool = pool.sort((a, b) => (usageCount[a.id] || 0) - (usageCount[b.id] || 0));
+  const topHalf = pool.slice(0, Math.max(1, Math.ceil(pool.length / 2)));
+  const pick = topHalf[Math.floor(rng() * topHalf.length)];
   usedIds.add(pick.id);
+  usageCount[pick.id] = (usageCount[pick.id] || 0) + 1;
   return pick;
 }
 
@@ -76,7 +86,7 @@ function pickMeal(recipes, mealType, usedIds, rng) {
  * @param {Array} substitutions - 活跃的食物替换规则
  * @returns {Array}
  */
-function generateDay(filteredRecipes, usedIds, rng, substitutions) {
+function generateDay(filteredRecipes, usedIds, rng, substitutions, usageCount) {
   const meals = [
     { slot: 'breakfast', label: '早餐' },
     { slot: 'snack', label: '加餐(上午)' },
@@ -86,7 +96,7 @@ function generateDay(filteredRecipes, usedIds, rng, substitutions) {
   ];
 
   return meals.map((m) => {
-    const recipe = pickMeal(filteredRecipes, m.slot, usedIds, rng);
+    const recipe = pickMeal(filteredRecipes, m.slot, usedIds, usageCount, rng);
     if (!recipe) return { slot: m.label, name: '（无匹配食谱）', ingredients: '', checks: [] };
 
     const appliedSubs = applySubstitutions(recipe, substitutions);
@@ -94,7 +104,7 @@ function generateDay(filteredRecipes, usedIds, rng, substitutions) {
     return {
       slot: m.label,
       name: recipe.name,
-      ingredients: recipe.ingredients,
+      ingredients: recipe.ingredients.map(ing => ({ ...ing })),
       recipeId: recipe.id,
       substitutions: appliedSubs,
       nutrition: {
@@ -105,6 +115,7 @@ function generateDay(filteredRecipes, usedIds, rng, substitutions) {
         carbohydrate: recipe.nutrition.carbohydrate,
         fluid: recipe.nutrition.fluid,
         highVitK: recipe.nutrition.highVitK,
+        _texture: recipe.texture,
       },
     };
   });
@@ -204,8 +215,9 @@ function verifyDayNutrition(dayMeals, boundaries, input) {
   }
 
   // 钾校验
-  if (useACEI_ARB || useSpiro || hasNephro) {
-    const kLimit = (useACEI_ARB && useSpiro) ? 2000 : 3000;
+  const kBoundary = boundaries.find(b => b.rule === 'R2');
+  if (kBoundary?.potassiumLimit) {
+    const kLimit = kBoundary.potassiumLimit;
     checks.push({
       label: '钾',
       value: `${totals.potassium} mg`,
@@ -255,6 +267,93 @@ function verifyDayNutrition(dayMeals, boundaries, input) {
   return { totals, checks, allPass };
 }
 
+function recalculateMealNutrition(meal) {
+  if (!meal.ingredients || !Array.isArray(meal.ingredients) || meal.ingredients.length === 0) return;
+  const ingredients = meal.ingredients
+    .filter(ing => ing && ing.foodId)
+    .map(ing => ({ foodId: ing.foodId, grams: ing.grams }));
+  if (ingredients.length === 0) return;
+  const n = calculateNutrition(ingredients);
+  const texture = meal.nutrition?._texture;
+  const fluidAdd = texture === 'liquid' ? 100 : texture === 'soft' ? 30 : 0;
+  meal.nutrition = {
+    ...meal.nutrition,
+    energy: n.energy,
+    protein: n.protein,
+    fat: n.fat,
+    carbohydrate: n.carbohydrate,
+    fiber: n.fiber,
+    potassium: n.potassium,
+    sodium: n.sodium,
+    calcium: n.calcium,
+    fluid: Math.round(n.water + fluidAdd),
+  };
+}
+
+function autoAdjustDay(dayMeals, boundaries, input) {
+  const energyBoundary = boundaries.find(b => b.label === '能量');
+  const fluidBoundary = boundaries.find(b => b.label === '液体总量');
+  const kBoundary = boundaries.find(b => b.rule === 'R2');
+  const targetEnergy = energyBoundary ? parseInt(energyBoundary.value) || 1600 : 1600;
+  const fluidLimit = fluidBoundary?.value?.includes('1000') ? 1500 : fluidBoundary?.value?.includes('1500') ? 1500 : 1700;
+  const kLimit = kBoundary?.potassiumLimit || 3500;
+
+  let currentEnergy = dayMeals.reduce((s, m) => s + (m.nutrition?.energy || 0), 0);
+  let currentK = dayMeals.reduce((s, m) => s + (m.nutrition?.potassium || 0), 0);
+  const adjustments = [];
+
+  if (currentEnergy < targetEnergy * 0.85) {
+    let scale = Math.min(targetEnergy / currentEnergy, 1.5);
+    if (currentK * scale > kLimit) {
+      scale = Math.max(kLimit / currentK, 1.0);
+      adjustments.push(`钾限制(${kLimit}mg)约束下，份量放大倍数受限至${scale.toFixed(2)}倍`);
+    }
+    for (const meal of dayMeals) {
+      if (!meal.ingredients || !Array.isArray(meal.ingredients)) continue;
+      for (const ing of meal.ingredients) {
+        if (ing && ing.grams) {
+          ing.grams = Math.round(ing.grams * scale);
+        }
+      }
+      recalculateMealNutrition(meal);
+    }
+    const newEnergy = dayMeals.reduce((s, m) => s + (m.nutrition?.energy || 0), 0);
+    adjustments.push(`能量调整：原${Math.round(currentEnergy)}kcal→${Math.round(newEnergy)}kcal (×${scale.toFixed(2)})`);
+    currentEnergy = newEnergy;
+  }
+
+  let currentFluid = dayMeals.reduce((s, m) => s + (m.nutrition?.fluid || 0), 0);
+  if (currentFluid > fluidLimit) {
+    const excess = currentFluid - fluidLimit;
+    let totalReduced = 0;
+    for (const meal of dayMeals) {
+      if (!meal.ingredients || !Array.isArray(meal.ingredients)) continue;
+      for (const ing of meal.ingredients) {
+        if (!ing || !ing.name) continue;
+        if (ing.name.includes('豆浆') || ing.name.includes('牛乳') || ing.name.includes('牛奶') || ing.name.includes('酸奶')) {
+          if (ing.grams > 100) {
+            const reduction = Math.min(ing.grams - 100, Math.ceil(excess * 0.6));
+            ing.grams -= reduction;
+            totalReduced += reduction;
+          }
+        }
+      }
+    }
+    for (const meal of dayMeals) {
+      if (meal.nutrition?._texture === 'liquid') {
+        meal.nutrition._fluidAdj = true;
+      }
+    }
+    for (const meal of dayMeals) {
+      recalculateMealNutrition(meal);
+    }
+    const newFluid = dayMeals.reduce((s, m) => s + (m.nutrition?.fluid || 0), 0);
+    adjustments.push(`液体调整：原${Math.round(currentFluid)}ml→${Math.round(newFluid)}ml (目标≤${fluidLimit}ml)`);
+  }
+
+  return adjustments;
+}
+
 /**
  * 生成一周食谱
  * @param {import('./types.js').EngineInput} input
@@ -279,10 +378,12 @@ export function generateWeeklyPlan(input, engineResult, options = {}) {
   const filtered = filterRecipes(input, engineResult);
   const substitutions = getSubstitutionsForInput(input);
   const usedIds = new Set();
+  const usageCount = {};
   const dayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
   const days = dayNames.map((dayName) => {
-    const meals = generateDay(filtered, usedIds, rng, substitutions);
+    const meals = generateDay(filtered, usedIds, rng, substitutions, usageCount);
+    const adjustments = autoAdjustDay(meals, engineResult.boundaries, input);
     const verification = verifyDayNutrition(meals, engineResult.boundaries, input);
     return {
       day: dayName,
@@ -290,6 +391,7 @@ export function generateWeeklyPlan(input, engineResult, options = {}) {
       nutrition: verification.totals,
       checks: verification.checks,
       allPass: verification.allPass,
+      adjustments,
     };
   });
 

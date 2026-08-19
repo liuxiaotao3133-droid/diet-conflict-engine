@@ -6,26 +6,9 @@
 
 import { calculateNutrition } from './foodDB.js';
 
-/**
- * @typedef {Object} RecipeIngredient
- * @property {number} foodId - 食物数据库中的ID
- * @property {string} name - 食材名称（展示用）
- * @property {number} grams - 克重
- */
-
-/**
- * @typedef {Object} Recipe
- * @property {string} id
- * @property {string} name
- * @property {'breakfast'|'snack'|'lunch'|'dinner'} mealType
- * @property {RecipeIngredient[]} ingredients
- * @property {'normal'|'soft'|'liquid'} texture
- * @property {string[]} tags
- */
-
 /** @type {Recipe[]} */
 export const RECIPES = [
-  // ===== 早餐（目标 ~450 kcal，蛋白质 ≥15g）=====
+  // ===== 早餐（10个，目标 ~400-500 kcal，蛋白质 ≥15g）=====
   {
     id: 'bf01', name: '燕麦粥 + 水煮蛋 + 豆浆 + 番茄', mealType: 'breakfast', texture: 'soft', tags: ['低GI', '高蛋白', '适合糖尿病'],
     ingredients: [
@@ -70,8 +53,53 @@ export const RECIPES = [
       { foodId: 306, name: '豆浆', grams: 200 },
     ],
   },
+  {
+    id: 'bf06', name: '玉米面粥 + 鸡蛋 + 豆腐丝 + 黄瓜', mealType: 'breakfast', texture: 'soft', tags: ['低GI', '高蛋白', '低钾'],
+    ingredients: [
+      { foodId: 1587, name: '玉米面(白)', grams: 50 },
+      { foodId: 579, name: '鸡蛋', grams: 50 },
+      { foodId: 301, name: '豆腐丝', grams: 50 },
+      { foodId: 535, name: '黄瓜', grams: 100 },
+    ],
+  },
+  {
+    id: 'bf07', name: '花卷 + 蒸蛋 + 牛乳 + 生菜', mealType: 'breakfast', texture: 'soft', tags: ['高蛋白', '低钾', '易消化'],
+    ingredients: [
+      { foodId: 513, name: '花卷', grams: 100 },
+      { foodId: 579, name: '鸡蛋', grams: 50 },
+      { foodId: 1012, name: '牛乳', grams: 200 },
+      { foodId: 1193, name: '生菜', grams: 100 },
+    ],
+  },
+  {
+    id: 'bf08', name: '黑米粥 + 鸡蛋 + 豆腐干 + 西葫芦', mealType: 'breakfast', texture: 'soft', tags: ['低GI', '高蛋白', '低钾'],
+    ingredients: [
+      { foodId: 463, name: '黑米', grams: 50 },
+      { foodId: 579, name: '鸡蛋', grams: 50 },
+      { foodId: 289, name: '豆腐干', grams: 50 },
+      { foodId: 1361, name: '西葫芦', grams: 100 },
+    ],
+  },
+  {
+    id: 'bf09', name: '烙饼 + 豆腐丝 + 豆浆 + 黄瓜', mealType: 'breakfast', texture: 'normal', tags: ['高蛋白', '低钾'],
+    ingredients: [
+      { foodId: 770, name: '烙饼', grams: 80 },
+      { foodId: 301, name: '豆腐丝', grams: 50 },
+      { foodId: 306, name: '豆浆', grams: 200 },
+      { foodId: 535, name: '黄瓜', grams: 100 },
+    ],
+  },
+  {
+    id: 'bf10', name: '小米粥 + 鸡蛋 + 牛乳 + 茄子', mealType: 'breakfast', texture: 'soft', tags: ['低GI', '软烂', '高蛋白', '低钾'],
+    ingredients: [
+      { foodId: 1416, name: '小米', grams: 50 },
+      { foodId: 579, name: '鸡蛋', grams: 50 },
+      { foodId: 1012, name: '牛乳', grams: 200 },
+      { foodId: 1110, name: '茄子', grams: 100 },
+    ],
+  },
 
-  // ===== 加餐（目标 ~150-200 kcal）=====
+  // ===== 加餐（10个，目标 ~100-200 kcal）=====
   {
     id: 'sn01', name: '苹果', mealType: 'snack', texture: 'normal', tags: ['低GI', '低钾', '低盐'],
     ingredients: [
@@ -106,8 +134,78 @@ export const RECIPES = [
       { foodId: 415, name: '玉米', grams: 50 },
     ],
   },
+  {
+    id: 'sn06', name: '柚子 + 核桃', mealType: 'snack', texture: 'normal', tags: ['低GI', '低钾', '好脂肪'],
+    ingredients: [
+      { foodId: 1570, name: '柚', grams: 150 },
+      { foodId: 455, name: '核桃', grams: 15 },
+    ],
+  },
+  {
+    id: 'sn07', name: '蒸南瓜 + 杏仁', mealType: 'snack', texture: 'soft', tags: ['低GI', '低钾', '软烂'],
+    ingredients: [
+      { foodId: 980, name: '南瓜', grams: 150 },
+      { foodId: 1435, name: '杏仁', grams: 15 },
+    ],
+  },
+  {
+    id: 'sn08', name: '牛乳 + 花卷', mealType: 'snack', texture: 'normal', tags: ['高蛋白', '低钾'],
+    ingredients: [
+      { foodId: 1012, name: '牛乳', grams: 200 },
+      { foodId: 513, name: '花卷', grams: 50 },
+    ],
+  },
+  {
+    id: 'sn09', name: '苹果 + 无糖酸奶', mealType: 'snack', texture: 'normal', tags: ['低GI', '低钾', '高蛋白'],
+    ingredients: [
+      { foodId: 1061, name: '苹果', grams: 100 },
+      { foodId: 1368, name: '酸奶', grams: 100 },
+    ],
+  },
+  {
+    id: 'sn10', name: '蒸山药 + 核桃', mealType: 'snack', texture: 'soft', tags: ['低GI', '软烂', '好脂肪'],
+    ingredients: [
+      { foodId: 1169, name: '山药', grams: 100 },
+      { foodId: 455, name: '核桃', grams: 15 },
+    ],
+  },
+  {
+    id: 'sn11', name: '无糖酸奶 + 蒸南瓜', mealType: 'snack', texture: 'soft', tags: ['低GI', '高蛋白', '低钾', '软烂'],
+    ingredients: [
+      { foodId: 1368, name: '酸奶', grams: 100 },
+      { foodId: 980, name: '南瓜', grams: 100 },
+    ],
+  },
+  {
+    id: 'sn12', name: '苹果泥 + 酸奶', mealType: 'snack', texture: 'soft', tags: ['低GI', '低钾', '软烂', '高蛋白'],
+    ingredients: [
+      { foodId: 1061, name: '苹果', grams: 100 },
+      { foodId: 1368, name: '酸奶', grams: 100 },
+    ],
+  },
+  {
+    id: 'sn13', name: '牛乳 + 蒸山药', mealType: 'snack', texture: 'soft', tags: ['高蛋白', '低钾', '软烂'],
+    ingredients: [
+      { foodId: 1012, name: '牛乳', grams: 200 },
+      { foodId: 1169, name: '山药', grams: 80 },
+    ],
+  },
+  {
+    id: 'sn14', name: '豆腐脑 + 蒸南瓜', mealType: 'snack', texture: 'soft', tags: ['高蛋白', '低钾', '软烂', '易消化'],
+    ingredients: [
+      { foodId: 285, name: '豆腐', grams: 100 },
+      { foodId: 980, name: '南瓜', grams: 100 },
+    ],
+  },
+  {
+    id: 'sn15', name: '柚子 + 蒸山药', mealType: 'snack', texture: 'soft', tags: ['低GI', '低钾', '软烂'],
+    ingredients: [
+      { foodId: 1570, name: '柚', grams: 100 },
+      { foodId: 1169, name: '山药', grams: 80 },
+    ],
+  },
 
-  // ===== 午餐（目标 ~600 kcal，蛋白质 ≥25g）=====
+  // ===== 午餐（10个，目标 ~550-700 kcal，蛋白质 ≥25g）=====
   {
     id: 'ln01', name: '清蒸鲈鱼 + 软烂冬瓜 + 豆腐 + 米饭', mealType: 'lunch', texture: 'soft', tags: ['低GI', '高蛋白', '低钾蔬菜', '适合心衰'],
     ingredients: [
@@ -154,8 +252,54 @@ export const RECIPES = [
       { foodId: 1105, name: '荞麦', grams: 160 },
     ],
   },
+  {
+    id: 'ln06', name: '海虾蒸蛋 + 清炒西葫芦 + 豆腐丝 + 米饭', mealType: 'lunch', texture: 'soft', tags: ['低GI', '高蛋白', '低钾', '软烂'],
+    ingredients: [
+      { foodId: 441, name: '海虾', grams: 80 },
+      { foodId: 579, name: '鸡蛋', grams: 50 },
+      { foodId: 1361, name: '西葫芦', grams: 150 },
+      { foodId: 301, name: '豆腐丝', grams: 50 },
+      { foodId: 916, name: '米饭', grams: 170 },
+    ],
+  },
+  {
+    id: 'ln07', name: '瘦猪肉炖萝卜 + 白菜 + 米饭', mealType: 'lunch', texture: 'soft', tags: ['低GI', '高蛋白', '软烂'],
+    ingredients: [
+      { foodId: 1683, name: '猪肉(瘦)', grams: 100 },
+      { foodId: 855, name: '萝卜', grams: 150 },
+      { foodId: 21, name: '白菜', grams: 100 },
+      { foodId: 916, name: '米饭', grams: 170 },
+    ],
+  },
+  {
+    id: 'ln08', name: '清蒸带鱼 + 丝瓜 + 豆腐 + 米饭', mealType: 'lunch', texture: 'normal', tags: ['低GI', '高蛋白', '低钾'],
+    ingredients: [
+      { foodId: 228, name: '带鱼', grams: 100 },
+      { foodId: 1219, name: '丝瓜', grams: 150 },
+      { foodId: 286, name: '豆腐(北)', grams: 80 },
+      { foodId: 916, name: '米饭', grams: 170 },
+    ],
+  },
+  {
+    id: 'ln09', name: '草鱼豆腐汤 + 茄子 + 米饭', mealType: 'lunch', texture: 'soft', tags: ['低GI', '高蛋白', '软烂', '低钾'],
+    ingredients: [
+      { foodId: 123, name: '草鱼', grams: 100 },
+      { foodId: 286, name: '豆腐(北)', grams: 80 },
+      { foodId: 1110, name: '茄子', grams: 150 },
+      { foodId: 916, name: '米饭', grams: 170 },
+    ],
+  },
+  {
+    id: 'ln10', name: '鸡肉炒丝瓜 + 菜花 + 荞麦饭', mealType: 'lunch', texture: 'normal', tags: ['低GI', '高蛋白'],
+    ingredients: [
+      { foodId: 599, name: '鸡胸脯肉', grams: 100 },
+      { foodId: 1219, name: '丝瓜', grams: 150 },
+      { foodId: 106, name: '菜花', grams: 100 },
+      { foodId: 1105, name: '荞麦', grams: 160 },
+    ],
+  },
 
-  // ===== 晚餐（目标 ~500 kcal，蛋白质 ≥20g）=====
+  // ===== 晚餐（10个，目标 ~400-550 kcal，蛋白质 ≥20g）=====
   {
     id: 'dn01', name: '蒸蛋羹 + 白菜豆腐 + 软饭', mealType: 'dinner', texture: 'soft', tags: ['低GI', '软烂', '易消化', '适合吞咽障碍'],
     ingredients: [
@@ -201,12 +345,55 @@ export const RECIPES = [
       { foodId: 579, name: '鸡蛋', grams: 50 },
     ],
   },
+  {
+    id: 'dn06', name: '鲫鱼汤 + 豆腐丝 + 生菜 + 软饭', mealType: 'dinner', texture: 'soft', tags: ['低GI', '高蛋白', '低钾', '软烂'],
+    ingredients: [
+      { foodId: 611, name: '鲫鱼', grams: 80 },
+      { foodId: 301, name: '豆腐丝', grams: 50 },
+      { foodId: 1193, name: '生菜', grams: 100 },
+      { foodId: 242, name: '稻米', grams: 130 },
+    ],
+  },
+  {
+    id: 'dn07', name: '蒸蛋羹 + 丝瓜豆腐 + 软面条', mealType: 'dinner', texture: 'soft', tags: ['低GI', '软烂', '低钾', '易消化'],
+    ingredients: [
+      { foodId: 579, name: '鸡蛋', grams: 50 },
+      { foodId: 1219, name: '丝瓜', grams: 100 },
+      { foodId: 286, name: '豆腐(北)', grams: 80 },
+      { foodId: 944, name: '面条', grams: 130 },
+    ],
+  },
+  {
+    id: 'dn08', name: '鸡肉末粥 + 西葫芦 + 鸡蛋', mealType: 'dinner', texture: 'liquid', tags: ['低GI', '流质', '低钾', '易消化'],
+    ingredients: [
+      { foodId: 599, name: '鸡胸脯肉', grams: 60 },
+      { foodId: 242, name: '稻米', grams: 80 },
+      { foodId: 1361, name: '西葫芦', grams: 100 },
+      { foodId: 579, name: '鸡蛋', grams: 50 },
+    ],
+  },
+  {
+    id: 'dn09', name: '豆腐蔬菜汤 + 蒸蛋 + 软饭', mealType: 'dinner', texture: 'soft', tags: ['低GI', '软烂', '高蛋白', '易消化'],
+    ingredients: [
+      { foodId: 286, name: '豆腐(北)', grams: 100 },
+      { foodId: 21, name: '白菜', grams: 100 },
+      { foodId: 579, name: '鸡蛋', grams: 50 },
+      { foodId: 242, name: '稻米', grams: 130 },
+    ],
+  },
+  {
+    id: 'dn10', name: '带鱼粥 + 茄子 + 鸡蛋', mealType: 'dinner', texture: 'liquid', tags: ['低GI', '流质', '低钾', '易消化'],
+    ingredients: [
+      { foodId: 228, name: '带鱼', grams: 60 },
+      { foodId: 242, name: '稻米', grams: 80 },
+      { foodId: 1110, name: '茄子', grams: 100 },
+      { foodId: 579, name: '鸡蛋', grams: 50 },
+    ],
+  },
 ];
 
 /**
  * 计算单份食谱的完整营养信息
- * @param {Recipe} recipe
- * @returns {Object} 营养数据
  */
 export function calculateRecipeNutrition(recipe) {
   const ingredients = recipe.ingredients.map(ing => ({
@@ -215,7 +402,6 @@ export function calculateRecipeNutrition(recipe) {
   }));
   const nutrition = calculateNutrition(ingredients);
 
-  // 计算维K含量（菠菜、西兰花等深绿色蔬菜维K高）
   const highVitKFoods = recipe.ingredients.filter(ing =>
     ing.name.includes('菠菜') || ing.name.includes('西兰花') || ing.name.includes('圆白菜')
   );
@@ -239,11 +425,7 @@ export function calculateRecipeNutrition(recipe) {
     vitamin_b2: nutrition.vitamin_b2,
     vitamin_c: nutrition.vitamin_c,
     vitamin_e: nutrition.vitamin_e,
-    fluid: Math.round(nutrition.water + recipe.ingredients.reduce((sum, ing) => {
-      if (recipe.texture === 'liquid') return sum + 100;
-      if (recipe.texture === 'soft') return sum + 30;
-      return sum;
-    }, 0)),
+    fluid: Math.round(nutrition.water + (recipe.texture === 'liquid' ? 100 : recipe.texture === 'soft' ? 30 : 0)),
     highVitK,
   };
 }
@@ -285,8 +467,6 @@ export const SUBSTITUTIONS = {
 
 /**
  * 根据患者输入获取活跃的食物替换规则
- * @param {import('../engine/types.js').EngineInput} input
- * @returns {Array<{ trigger: string, rules: Array }>}
  */
 export function getSubstitutionsForInput(input) {
   const active = [];
@@ -324,11 +504,6 @@ export function getRecipeIngredientDetails(recipe) {
   }));
 }
 
-/**
- * 预计算所有食谱的营养信息并缓存
- * 返回食谱数组，每份附带 nutrition 字段
- * @returns {Array<Recipe & { nutrition: Object }>}
- */
 let _cachedRecipesWithNutrition = null;
 export function getRecipesWithNutrition() {
   if (_cachedRecipesWithNutrition) return _cachedRecipesWithNutrition;
@@ -339,11 +514,6 @@ export function getRecipesWithNutrition() {
   return _cachedRecipesWithNutrition;
 }
 
-/**
- * 按条件筛选食谱并返回带营养信息的结果
- * @param {(recipe: Recipe & { nutrition: Object }) => boolean} predicate
- * @returns {Array<Recipe & { nutrition: Object }>}
- */
 export function filterRecipesWithNutrition(predicate) {
   return getRecipesWithNutrition().filter(predicate);
 }

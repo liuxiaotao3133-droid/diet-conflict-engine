@@ -63,8 +63,9 @@ export function ruleFluid(input) {
 }
 
 /**
- * R2: 钾摄入冲突裁决
+ * R2: 钾摄入冲突裁决（分级细化版）
  * 脑卒中鼓励补钾降压；心衰用保钾药物时补钾有致命性高钾血症风险。
+ * 分5级：双重保钾 <2000 | 单一保钾 2000-2500 | 显性肾病 2000-2500 | 早期肾病 2500-3000 | 正常 3000-3500
  * 优先级：P0（安全红线）
  */
 export function rulePotassium(input) {
@@ -73,8 +74,11 @@ export function rulePotassium(input) {
   const hasARNI = meds.includes('arni');
   const hasSpiro = meds.includes('spironolactone');
   const hasNephro = input.diabetes.nephropathy !== 'no';
+  const hasAdvancedNephro = input.diabetes.nephropathy === 'advanced';
   const hasPotassiumSparing = hasACEI_ARB || hasARNI || hasSpiro;
   const dualK = hasPotassiumSparing && (hasACEI_ARB || hasARNI) && hasSpiro;
+
+  const K_FOOD_TIERS = '高钾(>250mg/100g)：香蕉、菠菜、土豆、番茄、橙子、紫菜、蘑菇、黄豆 | 中钾(150-250)：西兰花、生菜、胡萝卜、苹果、鸡肉、鱼肉 | 低钾(<150)：冬瓜、白菜、圆白菜、黄瓜、苹果、米饭、面条';
 
   if (dualK) {
     const kdrugs = [
@@ -85,35 +89,57 @@ export function rulePotassium(input) {
     return {
       boundary: {
         label: '钾摄入',
-        value: '严格限钾 (<2000mg/d)',
+        value: '严格限钾 <2000mg/d',
         source: '药物相互作用（双重保钾）',
         conflict: 'high',
         rule: 'R2',
+        potassiumLimit: 2000,
         explanation: `${kdrugs} 双重保钾，高钾食物有致命风险`,
       },
       warnings: [{
         level: 'high',
         rule: 'R2',
-        text: `钾冲突（严重）：${kdrugs} 双重保钾，高钾食物有致命性高钾血症风险。脑卒中鼓励补钾的建议已被覆盖。避免香蕉、橙子、菠菜、土豆、番茄，选择苹果、冬瓜、白菜、圆白菜等低钾替代。建议定期监测血钾。`,
+        text: `钾冲突（严重）：${kdrugs} 双重保钾，高钾食物有致命性高钾血症风险。脑卒中鼓励补钾的建议已被覆盖。每日钾摄入<2000mg。避免高钾食物（香蕉、橙子、菠菜、土豆、番茄、紫菜、蘑菇），选择低钾替代（冬瓜、白菜、圆白菜、黄瓜、苹果）。建议每周监测血钾。${K_FOOD_TIERS}`,
       }],
     };
   }
 
   if (hasPotassiumSparing) {
     const kdrug = hasACEI_ARB ? 'ACEI/ARB' : hasARNI ? 'ARNI' : '螺内酯';
+    const limit = hasAdvancedNephro ? 2000 : 2500;
     return {
       boundary: {
         label: '钾摄入',
-        value: '限制高钾食物',
-        source: `药物相互作用（${kdrug}保钾）`,
+        value: `限钾 ${limit}mg/d`,
+        source: `药物相互作用（${kdrug}保钾${hasAdvancedNephro ? '+显性肾病' : ''}）`,
         conflict: 'high',
         rule: 'R2',
-        explanation: `使用${kdrug}保钾药物，需限制高钾食物`,
+        potassiumLimit: limit,
+        explanation: `使用${kdrug}保钾药物${hasAdvancedNephro ? '且合并显性肾病' : ''}，需限制钾摄入`,
       },
       warnings: [{
         level: 'high',
         rule: 'R2',
-        text: `钾冲突：使用${kdrug}保钾药物，脑卒中鼓励补钾的建议已覆盖。需限制高钾食物（香蕉、橙子、菠菜、土豆），选择中低钾食物替代。建议定期监测血钾。`,
+        text: `钾冲突：使用${kdrug}保钾药物${hasAdvancedNephro ? '且合并显性肾病' : ''}，每日钾摄入限${limit}mg。脑卒中鼓励补钾的建议已覆盖。避免高钾食物（香蕉、橙子、菠菜、土豆、番茄），选择中低钾食物替代。建议每2周监测血钾。${K_FOOD_TIERS}`,
+      }],
+    };
+  }
+
+  if (hasAdvancedNephro) {
+    return {
+      boundary: {
+        label: '钾摄入',
+        value: '限钾 2000-2500mg/d',
+        source: '糖尿病显性肾病',
+        conflict: 'mid',
+        rule: 'R2',
+        potassiumLimit: 2500,
+        explanation: '糖尿病显性肾病严重影响钾排泄，需限制钾摄入',
+      },
+      warnings: [{
+        level: 'mid',
+        rule: 'R2',
+        text: `钾注意事项：糖尿病显性肾病影响钾排泄，每日钾摄入限2000-2500mg。避免大量高钾食物（香蕉、橙子、菠菜、土豆、紫菜），选择中低钾食物。建议每月监测血钾。${K_FOOD_TIERS}`,
       }],
     };
   }
@@ -122,16 +148,17 @@ export function rulePotassium(input) {
     return {
       boundary: {
         label: '钾摄入',
-        value: '适度限钾',
-        source: '糖尿病肾病',
+        value: '适度限钾 2500-3000mg/d',
+        source: '糖尿病早期肾病',
         conflict: 'mid',
         rule: 'R2',
-        explanation: '糖尿病肾病影响钾排泄，需适度限制',
+        potassiumLimit: 3000,
+        explanation: '糖尿病早期肾病轻度影响钾排泄，需适度限制',
       },
       warnings: [{
         level: 'mid',
         rule: 'R2',
-        text: '钾注意事项：糖尿病肾病影响钾排泄，需适度限制高钾食物。脑卒中鼓励补钾的建议已调整。',
+        text: `钾注意事项：糖尿病早期肾病轻度影响钾排泄，每日钾摄入2500-3000mg。可适量食用中钾食物，避免大量高钾食物。建议每3个月监测血钾。${K_FOOD_TIERS}`,
       }],
     };
   }
@@ -139,10 +166,11 @@ export function rulePotassium(input) {
   return {
     boundary: {
       label: '钾摄入',
-      value: '鼓励富钾食物',
+      value: '鼓励富钾 3000-3500mg/d',
       source: '脑卒中食养指南2026',
       conflict: 'low',
       rule: 'R2',
+      potassiumLimit: 3500,
     },
     warnings: [],
   };
