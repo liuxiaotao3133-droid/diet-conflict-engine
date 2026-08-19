@@ -114,7 +114,7 @@ export const RECIPES = [
       { foodId: 836, name: '鲈鱼', grams: 100 },
       { foodId: 278, name: '冬瓜', grams: 150 },
       { foodId: 286, name: '豆腐(北)', grams: 100 },
-      { foodId: 916, name: '米饭', grams: 130 },
+      { foodId: 916, name: '米饭', grams: 170 },
     ],
   },
   {
@@ -123,7 +123,7 @@ export const RECIPES = [
       { foodId: 599, name: '鸡胸脯肉', grams: 100 },
       { foodId: 499, name: '胡萝卜', grams: 80 },
       { foodId: 95, name: '菠菜', grams: 100 },
-      { foodId: 1105, name: '荞麦', grams: 130 },
+      { foodId: 1105, name: '荞麦', grams: 160 },
     ],
   },
   {
@@ -132,7 +132,7 @@ export const RECIPES = [
       { foodId: 1008, name: '牛肉(瘦)', grams: 100 },
       { foodId: 331, name: '番茄', grams: 100 },
       { foodId: 1597, name: '圆白菜', grams: 150 },
-      { foodId: 916, name: '米饭', grams: 130 },
+      { foodId: 916, name: '米饭', grams: 170 },
     ],
   },
   {
@@ -141,7 +141,7 @@ export const RECIPES = [
       { foodId: 214, name: '大马哈鱼', grams: 100 },
       { foodId: 95, name: '菠菜', grams: 100 },
       { foodId: 286, name: '豆腐(北)', grams: 80 },
-      { foodId: 243, name: '稻米', grams: 130 },
+      { foodId: 243, name: '稻米', grams: 160 },
     ],
   },
   {
@@ -151,7 +151,7 @@ export const RECIPES = [
       { foodId: 1392, name: '香菇(鲜)', grams: 80 },
       { foodId: 21, name: '白菜', grams: 100 },
       { foodId: 286, name: '豆腐(北)', grams: 80 },
-      { foodId: 1105, name: '荞麦', grams: 130 },
+      { foodId: 1105, name: '荞麦', grams: 160 },
     ],
   },
 
@@ -162,14 +162,14 @@ export const RECIPES = [
       { foodId: 579, name: '鸡蛋', grams: 50 },
       { foodId: 21, name: '白菜', grams: 100 },
       { foodId: 286, name: '豆腐(北)', grams: 100 },
-      { foodId: 242, name: '稻米', grams: 100 },
+      { foodId: 242, name: '稻米', grams: 130 },
     ],
   },
   {
     id: 'dn02', name: '鱼片粥 + 蒸时蔬 + 鸡蛋', mealType: 'dinner', texture: 'liquid', tags: ['低GI', '流质', '易消化', '适合吞咽障碍'],
     ingredients: [
       { foodId: 1445, name: '鳕鱼', grams: 80 },
-      { foodId: 242, name: '稻米', grams: 80 },
+      { foodId: 242, name: '稻米', grams: 100 },
       { foodId: 980, name: '南瓜', grams: 100 },
       { foodId: 579, name: '鸡蛋', grams: 50 },
     ],
@@ -178,7 +178,7 @@ export const RECIPES = [
     id: 'dn03', name: '蒸蛋 + 软烂面条 + 豆腐青菜', mealType: 'dinner', texture: 'soft', tags: ['低GI', '软烂', '易消化'],
     ingredients: [
       { foodId: 579, name: '鸡蛋', grams: 50 },
-      { foodId: 944, name: '面条', grams: 100 },
+      { foodId: 944, name: '面条', grams: 130 },
       { foodId: 286, name: '豆腐(北)', grams: 80 },
       { foodId: 1116, name: '青菜', grams: 100 },
     ],
@@ -187,7 +187,7 @@ export const RECIPES = [
     id: 'dn04', name: '鸡丝粥 + 蒸南瓜 + 鸡蛋', mealType: 'dinner', texture: 'liquid', tags: ['低GI', '流质', '易消化', '适合吞咽障碍'],
     ingredients: [
       { foodId: 599, name: '鸡胸脯肉', grams: 80 },
-      { foodId: 242, name: '稻米', grams: 60 },
+      { foodId: 242, name: '稻米', grams: 80 },
       { foodId: 980, name: '南瓜', grams: 100 },
       { foodId: 579, name: '鸡蛋', grams: 50 },
     ],
@@ -197,7 +197,7 @@ export const RECIPES = [
     ingredients: [
       { foodId: 286, name: '豆腐(北)', grams: 100 },
       { foodId: 21, name: '白菜', grams: 100 },
-      { foodId: 944, name: '面条', grams: 100 },
+      { foodId: 944, name: '面条', grams: 130 },
       { foodId: 579, name: '鸡蛋', grams: 50 },
     ],
   },
@@ -240,9 +240,8 @@ export function calculateRecipeNutrition(recipe) {
     vitamin_c: nutrition.vitamin_c,
     vitamin_e: nutrition.vitamin_e,
     fluid: Math.round(nutrition.water + recipe.ingredients.reduce((sum, ing) => {
-      // Cooking water approximation: soups/porridge add water
-      if (recipe.texture === 'liquid') return sum + 150;
-      if (recipe.texture === 'soft') return sum + 50;
+      if (recipe.texture === 'liquid') return sum + 100;
+      if (recipe.texture === 'soft') return sum + 30;
       return sum;
     }, 0)),
     highVitK,

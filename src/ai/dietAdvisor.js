@@ -3,6 +3,8 @@
  * 调用 DeepSeek 大模型，结合规则引擎安全边界生成个性化一周饮食方案
  */
 
+import { searchFoods, calculateNutrition } from '../data/foodDB.js';
+
 function getConfig() {
   return {
     apiKey: process.env.DEEPSEEK_API_KEY || '',
@@ -74,6 +76,21 @@ function buildSafetyConstraints(engineResult) {
   }
   return lines.join('\n');
 }
+
+const CALORIE_REFERENCE = `
+## 常见食物热量参考（每100g，kcal）
+主食类：米饭117 | 馒头223 | 面条280 | 燕麦片367 | 小米358 | 红薯99 | 南瓜22 | 荞麦337
+蛋白质：鸡蛋138 | 鸡胸肉133 | 牛肉(瘦)106 | 鲈鱼100 | 鳕鱼88 | 豆腐(北)98 | 豆浆13 | 酸奶72
+蔬菜类：冬瓜12 | 白菜18 | 圆白菜24 | 西兰花36 | 番茄19 | 生菜13 | 黄瓜16 | 菠菜28
+水果类：苹果54 | 柚42 | 猕猴桃56
+坚果类：核桃646 | 杏仁578
+
+## 热量计算要求
+- 每餐热量 = Σ(食材克重 × 热量参考值 / 100)
+- 例如：米饭170g = 170 × 117/100 ≈ 199 kcal；鸡蛋50g = 50 × 138/100 ≈ 69 kcal
+- 每日总热量必须接近安全边界中的能量目标（误差±10%以内）
+- 如差距过大，调整食材克重而非虚标热量
+`;
 
 const SYSTEM_PROMPT = `你是专业的临床营养师 AI 助手，专长为脑卒中、糖尿病、心力衰竭三病合并患者的饮食管理。
 
