@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智能饮食推荐引擎</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="app-header">
+    <div class="header-content">
+      <div class="header-text">
+        <h1>智能饮食推荐引擎</h1>
+        <p>脑梗 + 糖尿病 + 心衰 三病合并 · AI 个性化饮食管理</p>
+      </div>
+      <div class="header-badges">
+        <span class="version-badge">v0.2</span>
+        <span class="ai-badge" id="ai-status-badge">AI 未启用</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- 左栏：输入表单 -->
+    <section class="panel input-panel">
+      <h2 class="panel-title">患者信息输入</h2>
+
+      <div class="section">
+        <h3>脑卒中</h3>
+        <div class="field">
+          <label>分期</label>
+          <select id="stroke-phase">
+            <option value="recovery">恢复期（2周-3月）</option>
+            <option value="sequelae">后遗症期（3月以上）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>吞咽障碍等级</label>
+          <select id="stroke-dysphagia">
+            <option value="0">0级-正常</option>
+            <option value="1">1级-可疑</option>
+            <option value="2">2级-轻度异常</option>
+            <option value="3">3级-中度（需就医）</option>
+            <option value="4">4级-重度（需就医）</option>
+            <option value="5">5级-极重度（管饲）</option>
+          </select>
+          <div class="hint" id="dysphagia-hint"></div>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>糖尿病</h3>
+        <div class="field">
+          <label>类型</label>
+          <select id="dm-type">
+            <option value="2">2型</option>
+            <option value="1">1型</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>糖尿病肾病</label>
+          <select id="dm-nephropathy">
+            <option value="no">无</option>
+            <option value="early">早期（微量白蛋白尿）</option>
+            <option value="advanced">显性肾病</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>心力衰竭</h3>
+        <div class="field">
+          <label>NYHA 分级</label>
+          <select id="hf-nyha">
+            <option value="1">I级（无症状）</option>
+            <option value="2">II级（轻度受限）</option>
+            <option value="3" selected>III级（明显受限）</option>
+            <option value="4">IV级（静息有症状）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>淤血症状</label>
+          <select id="hf-congestion">
+            <option value="none">无症状</option>
+            <option value="mild">轻度（活动后气喘）</option>
+            <option value="moderate" selected>中度（下肢水肿）</option>
+            <option value="severe">重度（端坐呼吸）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>心衰恶病质</label>
+          <select id="hf-cachexia">
+            <option value="no">无</option>
+            <option value="yes">有（体重6月内下降>7.5%）</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>用药方案</h3>
+        <div class="field">
+          <label>心衰/降压药物（影响钾代谢）</label>
+          <div class="checkbox-group" id="cardiac-meds">
+            <label class="cb-item active"><input type="checkbox" checked value="acei_arb"> ACEI/ARB</label>
+            <label class="cb-item"><input type="checkbox" value="arni"> ARNI（沙库巴曲缬沙坦）</label>
+            <label class="cb-item"><input type="checkbox" value="spironolactone"> 螺内酯</label>
+            <label class="cb-item"><input type="checkbox" value="loop_diuretic"> 袢利尿剂</label>
+            <label class="cb-item"><input type="checkbox" value="thiazide"> 噻嗪类</label>
+            <label class="cb-item"><input type="checkbox" value="beta_blocker"> β受体阻滞剂</label>
+            <label class="cb-item"><input type="checkbox" value="ccb"> 钙通道阻滞剂(CCB)</label>
+            <label class="cb-item"><input type="checkbox" value="digoxin"> 地高辛</label>
+          </div>
+        </div>
+        <div class="field">
+          <label>抗凝/抗血小板</label>
+          <div class="checkbox-group" id="anticoag-meds">
+            <label class="cb-item"><input type="checkbox" value="warfarin"> 华法林</label>
+            <label class="cb-item active"><input type="checkbox" checked value="aspirin"> 阿司匹林</label>
+            <label class="cb-item"><input type="checkbox" value="clopidogrel"> 氯吡格雷</label>
+            <label class="cb-item"><input type="checkbox" value="dabigatran"> 达比加群</label>
+            <label class="cb-item"><input type="checkbox" value="rivaroxaban"> 利伐沙班</label>
+          </div>
+        </div>
+        <div class="field">
+          <label>降糖药</label>
+          <div class="checkbox-group" id="dm-meds">
+            <label class="cb-item active"><input type="checkbox" checked value="metformin"> 二甲双胍</label>
+            <label class="cb-item"><input type="checkbox" value="insulin"> 胰岛素</label>
+            <label class="cb-item"><input type="checkbox" value="sglt2"> SGLT2抑制剂</label>
+            <label class="cb-item"><input type="checkbox" value="glp1"> GLP-1激动剂</label>
+            <label class="cb-item"><input type="checkbox" value="dpp4"> DPP-4抑制剂</label>
+            <label class="cb-item"><input type="checkbox" value="sulfonylurea"> 磺脲类</label>
+            <label class="cb-item"><input type="checkbox" value="tzd"> 噻唑烷二酮(TZD)</label>
+          </div>
+        </div>
+        <div class="field">
+          <label>降脂药</label>
+          <div class="checkbox-group" id="lipid-meds">
+            <label class="cb-item active"><input type="checkbox" checked value="statin"> 他汀类</label>
+            <label class="cb-item"><input type="checkbox" value="fibrate"> 贝特类</label>
+            <label class="cb-item"><input type="checkbox" value="ezetimibe"> 依折麦布</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>体征数据</h3>
+        <div class="field-row">
+          <div class="field">
+            <label>年龄 (岁)</label>
+            <input type="number" id="vitals-age" value="68" min="18" max="120">
+          </div>
+          <div class="field">
+            <label>活动能力</label>
+            <select id="vitals-activity">
+              <option value="bed">卧床</option>
+              <option value="limited">可下床活动</option>
+              <option value="moderate" selected>中度活动</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>体重 (kg)</label>
+            <input type="number" id="vitals-weight" value="65" min="30" max="150">
+          </div>
+          <div class="field">
+            <label>身高 (cm)</label>
+            <input type="number" id="vitals-height" value="165" min="120" max="200">
+          </div>
+        </div>
+        <div class="field">
+          <label>BMI（自动计算）</label>
+          <input type="text" id="vitals-bmi" value="23.9" readonly>
+        </div>
+      </div>
+
+      <button class="btn-primary" id="btn-run-engine">生成饮食推荐方案</button>
+    </section>
+
+    <!-- 右栏：结果展示 -->
+    <section class="panel output-panel">
+      <div class="output-header">
+        <h2 class="panel-title">分析结果</h2>
+        <span class="status-badge" id="status-badge">等待运行</span>
+      </div>
+
+      <!-- Tab 切换 -->
+      <div class="result-tabs" id="result-tabs">
+        <div class="result-tab active" data-tab="ai">
+          <span class="tab-icon">AI</span>
+          <span>智能推荐</span>
+        </div>
+        <div class="result-tab" data-tab="rules">
+          <span class="tab-icon">R</span>
+          <span>安全边界</span>
+        </div>
+        <div class="result-tab" data-tab="recipe">
+          <span class="tab-icon">M</span>
+          <span>一周食谱</span>
+        </div>
+      </div>
+
+      <!-- AI 推荐面板 -->
+      <div class="tab-content active" id="tab-ai">
+        <div id="ai-loading" class="ai-loading" style="display:none;">
+          <div class="ai-loading-spinner"></div>
+          <p>AI 正在生成个性化饮食方案...</p>
+          <p class="ai-loading-hint">基于安全饮食边界 + 患者档案调用大模型推理</p>
+        </div>
+        <div id="ai-content" class="ai-content">
+          <div class="placeholder">点击"生成饮食推荐方案"获取 AI 个性化饮食建议</div>
+        </div>
+      </div>
+
+      <!-- 安全边界面板 -->
+      <div class="tab-content" id="tab-rules">
+        <div id="boundary-grid" class="boundary-grid">
+          <div class="placeholder">点击"生成饮食推荐方案"查看结果</div>
+        </div>
+        <div id="warning-list" class="warning-list"></div>
+      </div>
+
+      <!-- 一周食谱面板 -->
+      <div class="tab-content" id="tab-recipe">
+        <div id="recipe-section" class="recipe-section">
+          <div class="placeholder">点击"生成饮食推荐方案"查看一周食谱</div>
+        </div>
+      </div>
+
+      <div class="disclaimer">
+        <strong>免责声明：</strong>AI 推荐方案基于大语言模型生成，安全边界基于国家卫健委食养指南规则推演，均不构成医疗方案。请在医生或临床营养师指导下参考使用。
+      </div>
+
+      <div class="food-search-section">
+        <h2 class="panel-title">食物成分查询</h2>
+        <div class="food-search-bar">
+          <input type="text" id="food-search-input" placeholder="搜索食物，如：鸡蛋、菠菜、鲈鱼...">
+          <button class="btn-secondary" id="btn-food-search">搜索</button>
+        </div>
+        <div id="food-results" class="food-results"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
